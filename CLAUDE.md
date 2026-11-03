@@ -24,14 +24,13 @@ internal/
 │                              #   connection resolution, MCP identity pin
 ├── credential/                # kinds table (scram, oidc) + __KEYCHAIN__ sentinel
 │                              #   store via lib-agent-keyring; OIDC flows,
-│                              #   allowed-hosts policy, device-flow session
+│                              #   allowed-hosts policy, device-flow session;
+│                              #   protocol client is lib-agent-oauth-client
 ├── mongo/                     # client factory, databases, collections, indexes,
 │                              #   schema inference, query, aggregate; command.go
 │                              #   sends find/aggregate as raw commands (maxTimeMS)
 ├── mongouri/                  # driver-free connection-string parsing: db name,
 │                              #   credential split, redaction, host, TLS, options
-├── oidc/                      # OpenID Connect client: discovery, RFC 8628
-│                              #   device grant, refresh (+ oidctest mock IdP)
 ├── serialize/                 # BSON → JSON-safe (ObjectId→hex, Date→ISO, …)
 ├── truncation/                # any-string truncation + {field}Length companion
 ├── ejson/                     # Extended JSON parsing for --filter/--sort/--pipeline

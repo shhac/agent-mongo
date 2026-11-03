@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
+	oauthclient "github.com/shhac/lib-agent-oauth-client"
 	out "github.com/shhac/lib-agent-output"
 
 	"github.com/shhac/agent-mongo/internal/config"
-	"github.com/shhac/agent-mongo/internal/oidc"
 	"github.com/shhac/agent-mongo/internal/testutil"
 )
 
@@ -137,7 +137,7 @@ func TestSaveSessionRejectsAnUnknownCredential(t *testing.T) {
 // A session with no access token is not usable however fresh its expiry looks.
 func TestSessionWithNoTokenIsNotUsable(t *testing.T) {
 	fixedClock(t, frozen)
-	session := Session{ExpiresAt: frozen.Add(time.Hour)}
+	session := Session{Session: oauthclient.Session{ExpiresAt: frozen.Add(time.Hour)}}
 	if session.usable() {
 		t.Error("a session with no access token reported itself usable")
 	}
@@ -158,11 +158,11 @@ func TestLoginNotAttemptedError(t *testing.T) {
 // An expired code is worth retrying; a declined one is not. They are classified
 // differently because that is what an agent branches on.
 func TestLoginFailedErrorClassifiesByCause(t *testing.T) {
-	expired := LoginFailedError(oidc.ErrCodeExpired)
+	expired := LoginFailedError(oauthclient.ErrCodeExpired)
 	if fixableBy(t, expired) != "retry" {
 		t.Errorf("expired code fixable_by = %q, want retry", fixableBy(t, expired))
 	}
-	denied := LoginFailedError(oidc.ErrDenied)
+	denied := LoginFailedError(oauthclient.ErrDenied)
 	if fixableBy(t, denied) != "human" {
 		t.Errorf("denied fixable_by = %q, want human", fixableBy(t, denied))
 	}

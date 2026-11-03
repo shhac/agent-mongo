@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"time"
 
+	oauthclient "github.com/shhac/lib-agent-oauth-client"
 	out "github.com/shhac/lib-agent-output"
 
 	"github.com/shhac/agent-mongo/internal/config"
-	"github.com/shhac/agent-mongo/internal/oidc"
 )
 
 // The failure modes a caller may need to tell apart. They are discriminated
@@ -280,12 +280,12 @@ func RefreshFailedError(alias string, cause error) error {
 // classified by whether trying again could help.
 func LoginFailedError(cause error) error {
 	switch {
-	case errors.Is(cause, oidc.ErrDenied):
+	case errors.Is(cause, oauthclient.ErrDenied):
 		return out.New(
 			"The login was declined at the identity provider",
 			out.FixableByHuman,
 		).WithCause(cause).WithHint("Run the login again and approve the request.")
-	case errors.Is(cause, oidc.ErrCodeExpired):
+	case errors.Is(cause, oauthclient.ErrCodeExpired):
 		return out.New(
 			"The login code expired before it was entered",
 			out.FixableByRetry,

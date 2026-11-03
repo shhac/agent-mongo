@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
+	oauthclient "github.com/shhac/lib-agent-oauth-client"
+	"github.com/shhac/lib-agent-oauth-client/oauthclienttest"
 	out "github.com/shhac/lib-agent-output"
 
 	"github.com/shhac/agent-mongo/internal/config"
 	"github.com/shhac/agent-mongo/internal/mongouri"
-	"github.com/shhac/agent-mongo/internal/oidc"
-	"github.com/shhac/agent-mongo/internal/oidc/oidctest"
 	"github.com/shhac/agent-mongo/internal/testutil"
 )
 
@@ -21,12 +21,12 @@ const testHost = "c0.abc.mongodb.net"
 
 // useMockIDP points the device flow at a mock provider for the duration of a
 // test, and pins the clock so expiry is decided rather than raced.
-func useMockIDP(t *testing.T, at time.Time) *oidctest.IDP {
+func useMockIDP(t *testing.T, at time.Time) *oauthclienttest.IDP {
 	t.Helper()
-	idp := oidctest.New(t)
+	idp := oauthclienttest.New(t)
 	fixedClock(t, at)
 
-	t.Cleanup(UseIdentityProvider(&oidc.Client{
+	t.Cleanup(UseIdentityProvider(&oauthclient.Client{
 		HTTP:  idp.Client(),
 		Now:   func() time.Time { return at },
 		Sleep: func(time.Duration) {},
@@ -54,12 +54,14 @@ func deviceResolution(t *testing.T, session Session) Resolution {
 
 func liveSession(issuer string) Session {
 	return Session{
-		AccessToken:  "live-token",
-		RefreshToken: "refresh-0",
-		ExpiresAt:    time.Date(2026, 9, 2, 13, 0, 0, 0, time.UTC),
-		Issuer:       issuer,
-		ClientID:     "client-1",
-		Host:         testHost,
+		Session: oauthclient.Session{
+			AccessToken:  "live-token",
+			RefreshToken: "refresh-0",
+			ExpiresAt:    time.Date(2026, 9, 2, 13, 0, 0, 0, time.UTC),
+			Issuer:       issuer,
+			ClientID:     "client-1",
+		},
+		Host: testHost,
 	}
 }
 
@@ -186,7 +188,7 @@ func TestDeviceFlowReportsARejectedRefresh(t *testing.T) {
 // reported as a session that needs a fresh login.
 func TestDeviceFlowReportsAnUnreachableProviderAsRetryable(t *testing.T) {
 	fixedClock(t, frozen)
-	t.Cleanup(UseIdentityProvider(&oidc.Client{Now: func() time.Time { return frozen }}, nil))
+	t.Cleanup(UseIdentityProvider(&oauthclient.Client{Now: func() time.Time { return frozen }}, nil))
 
 	session := liveSession("https://127.0.0.1:1/idp")
 	session.ExpiresAt = frozen.Add(-time.Minute)

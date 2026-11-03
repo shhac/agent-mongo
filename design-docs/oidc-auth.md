@@ -445,9 +445,10 @@ Still open after shipping.
 
 - Nothing here has been run against a real MongoDB deployment. OIDC is
   Enterprise and Atlas only, and the integration harness runs the community
-  image, so `internal/oidc` is tested against a mock provider and the driver
-  mapping is asserted on the options it produces. One manual run against an
-  Atlas M10 with workforce federation is the outstanding gate.
+  image, so the protocol client (now `lib-agent-oauth-client`) is tested
+  against a mock provider and the driver mapping is asserted on the options it
+  produces. One manual run against an Atlas M10 with workforce federation is
+  the outstanding gate.
 - MongoDB documents driver OIDC support as Linux-qualified in v2.7.0
   (`mongo/client_examples_test.go:464-466`). Whether that affects the
   `environment` flows on macOS in practice is unknown.

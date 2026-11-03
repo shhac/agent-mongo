@@ -8,16 +8,17 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
+	oauthclient "github.com/shhac/lib-agent-oauth-client"
+	"github.com/shhac/lib-agent-oauth-client/oauthclienttest"
+
 	"github.com/shhac/agent-mongo/internal/credential"
-	"github.com/shhac/agent-mongo/internal/oidc"
-	"github.com/shhac/agent-mongo/internal/oidc/oidctest"
 )
 
 // The conversion between the driver's OIDC types and agent-mongo's is the one
 // part of a login that never runs outside a live OIDC-configured deployment, so
 // it is exercised directly rather than left to integration.
 func TestDeviceLoginCallbackConvertsTheDriversTypes(t *testing.T) {
-	idp := useMockIDP(t, oidctest.New(t))
+	idp := useMockIDP(t, oauthclienttest.New(t))
 
 	var prompted credential.DevicePrompt
 	login := &deviceLogin{
@@ -65,7 +66,7 @@ func TestDeviceLoginCallbackConvertsTheDriversTypes(t *testing.T) {
 // A provider that returns no refresh token or no expiry must leave those nil
 // rather than sending the driver a pointer to an empty value.
 func TestDeviceLoginCallbackOmitsAbsentOptionalFields(t *testing.T) {
-	provider := oidctest.New(t)
+	provider := oauthclienttest.New(t)
 	provider.RefreshToken = ""
 	provider.ExpiresIn = 0
 	idp := useMockIDP(t, provider)
@@ -88,7 +89,7 @@ func TestDeviceLoginCallbackOmitsAbsentOptionalFields(t *testing.T) {
 // A deployment that does not send IdP metadata leaves nothing to discover, and
 // that has to be an error rather than a nil dereference.
 func TestDeviceLoginCallbackHandlesMissingIDPInfo(t *testing.T) {
-	useMockIDP(t, oidctest.New(t))
+	useMockIDP(t, oauthclienttest.New(t))
 
 	login := &deviceLogin{host: "c0.abc.mongodb.net", prompt: func(credential.DevicePrompt) {}}
 	for _, args := range []*options.OIDCArgs{nil, {}} {
@@ -99,7 +100,7 @@ func TestDeviceLoginCallbackHandlesMissingIDPInfo(t *testing.T) {
 }
 
 func TestDeviceLoginCallbackReportsDenial(t *testing.T) {
-	provider := oidctest.New(t)
+	provider := oauthclienttest.New(t)
 	provider.TokenError = "access_denied"
 	idp := useMockIDP(t, provider)
 
@@ -135,10 +136,10 @@ func TestBaseClientOptionsAreShared(t *testing.T) {
 
 // useMockIDP points the credential package's device flow at a mock provider
 // for the duration of a test.
-func useMockIDP(t *testing.T, idp *oidctest.IDP) *oidctest.IDP {
+func useMockIDP(t *testing.T, idp *oauthclienttest.IDP) *oauthclienttest.IDP {
 	t.Helper()
 	at := time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC)
-	restore := credential.UseIdentityProvider(&oidc.Client{
+	restore := credential.UseIdentityProvider(&oauthclient.Client{
 		HTTP:  idp.Client(),
 		Now:   func() time.Time { return at },
 		Sleep: func(time.Duration) {},

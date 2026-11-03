@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	oauthclient "github.com/shhac/lib-agent-oauth-client"
 	out "github.com/shhac/lib-agent-output"
 
 	"github.com/shhac/agent-mongo/internal/cli/shared"
@@ -319,7 +320,8 @@ func TestLogoutClearsTheSession(t *testing.T) {
 		Kind: config.KindOIDC, Flow: &config.Flow{Type: config.FlowDevice},
 	})
 	if err := credstore.SaveSession("corp", credstore.Session{
-		AccessToken: "t", Issuer: "https://idp.example.com", Host: "c0.abc.mongodb.net",
+		Session: oauthclient.Session{AccessToken: "t", Issuer: "https://idp.example.com"},
+		Host:    "c0.abc.mongodb.net",
 	}); err != nil {
 		t.Fatalf("SaveSession: %v", err)
 	}
@@ -366,8 +368,11 @@ func TestListReportsSessionState(t *testing.T) {
 	t.Run("after logging in", func(t *testing.T) {
 		expiry := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
 		if err := credstore.SaveSession("corp", credstore.Session{
-			AccessToken: "secret-token", RefreshToken: "secret-refresh",
-			ExpiresAt: expiry, Issuer: "https://idp.example.com", Host: "c0.abc.mongodb.net",
+			Session: oauthclient.Session{
+				AccessToken: "secret-token", RefreshToken: "secret-refresh",
+				ExpiresAt: expiry, Issuer: "https://idp.example.com",
+			},
+			Host: "c0.abc.mongodb.net",
 		}); err != nil {
 			t.Fatalf("SaveSession: %v", err)
 		}
@@ -408,7 +413,8 @@ func TestListReportsAnExpiredSession(t *testing.T) {
 	})
 	past := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 	if err := credstore.SaveSession("corp", credstore.Session{
-		AccessToken: "t", ExpiresAt: past, Host: "c0.abc.mongodb.net",
+		Session: oauthclient.Session{AccessToken: "t", ExpiresAt: past},
+		Host:    "c0.abc.mongodb.net",
 	}); err != nil {
 		t.Fatalf("SaveSession: %v", err)
 	}

@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"time"
 
+	oauthclient "github.com/shhac/lib-agent-oauth-client"
+
 	"github.com/shhac/agent-mongo/internal/config"
 )
 
@@ -23,28 +25,18 @@ func sessionAccount(alias string) string { return "session:" + alias }
 // a hand-edited config from pointing the login at a different provider. Host is
 // the deployment the session was obtained for — its whole seed list, as
 // mongouri.HostKey renders it — and the token is not presented anywhere else.
+//
+// The embedded session's fields serialize alongside host, flat, so a session
+// stored before the protocol client moved into lib-agent-oauth-client reads
+// back unchanged.
 type Session struct {
-	AccessToken  string    `json:"access_token"`
-	RefreshToken string    `json:"refresh_token,omitempty"`
-	ExpiresAt    time.Time `json:"expires_at,omitempty"`
-	Issuer       string    `json:"issuer"`
-	ClientID     string    `json:"client_id"`
-	Host         string    `json:"host"`
+	oauthclient.Session
+	Host string `json:"host"`
 }
 
 // usable reports whether the access token can still be presented, leaving room
 // for the request it is about to be used on.
-func (s Session) usable() bool {
-	if s.AccessToken == "" {
-		return false
-	}
-	if s.ExpiresAt.IsZero() {
-		// No expiry from the provider: the server is the authority, and a
-		// rejection triggers a reauth that comes back through here.
-		return true
-	}
-	return now().Add(refreshLeeway).Before(s.ExpiresAt)
-}
+func (s Session) usable() bool { return s.Usable(now(), refreshLeeway) }
 
 func encodeSession(session Session) (string, error) {
 	encoded, err := json.Marshal(session)

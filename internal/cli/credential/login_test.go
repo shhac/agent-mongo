@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	oauthclient "github.com/shhac/lib-agent-oauth-client"
 	out "github.com/shhac/lib-agent-output"
 
 	"github.com/shhac/agent-mongo/internal/config"
@@ -111,8 +112,11 @@ func TestLoginReceipt(t *testing.T) {
 	expiry := time.Date(2026, 9, 2, 13, 0, 0, 0, time.UTC)
 
 	receipt := loginReceipt("corp", "prod", credstore.Session{
-		AccessToken: "secret-token", RefreshToken: "secret-refresh",
-		ExpiresAt: expiry, Issuer: "https://idp.example.com", Host: "prod.abc.mongodb.net",
+		Session: oauthclient.Session{
+			AccessToken: "secret-token", RefreshToken: "secret-refresh",
+			ExpiresAt: expiry, Issuer: "https://idp.example.com",
+		},
+		Host: "prod.abc.mongodb.net",
 	})
 
 	if receipt["host"] != "prod.abc.mongodb.net" {

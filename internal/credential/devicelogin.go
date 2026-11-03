@@ -10,13 +10,14 @@ import (
 	"strings"
 	"time"
 
+	oauthclient "github.com/shhac/lib-agent-oauth-client"
+
 	"github.com/shhac/agent-mongo/internal/config"
-	"github.com/shhac/agent-mongo/internal/oidc"
 )
 
 // identityProvider is the seam over the OIDC client, so tests point the device
 // flow at a mock provider without reaching the network.
-var identityProvider = &oidc.Client{}
+var identityProvider = &oauthclient.Client{}
 
 // refreshLeeway is how long before expiry a token is treated as spent.
 //
@@ -77,14 +78,7 @@ func RunDeviceLogin(
 		return Session{}, LoginFailedError(err)
 	}
 
-	return Session{
-		AccessToken:  token.AccessToken,
-		RefreshToken: token.RefreshToken,
-		ExpiresAt:    token.ExpiresAt,
-		Issuer:       idp.Issuer,
-		ClientID:     idp.ClientID,
-		Host:         host,
-	}, nil
+	return Session{Session: oauthclient.NewSession(idp.Issuer, idp.ClientID, token), Host: host}, nil
 }
 
 // UseIdentityProvider replaces the OIDC client and the clock, returning a
@@ -94,7 +88,7 @@ func RunDeviceLogin(
 // and needs the same seam; the alternative is that package reaching into this
 // one's state, or its conversion logic going untested. It takes no *testing.T
 // so this file does not drag the testing package into the shipped binary.
-func UseIdentityProvider(client *oidc.Client, clock func() time.Time) (restore func()) {
+func UseIdentityProvider(client *oauthclient.Client, clock func() time.Time) (restore func()) {
 	prevClient, prevNow := identityProvider, now
 	identityProvider = client
 	if clock != nil {
@@ -154,25 +148,12 @@ func deviceFlowToken(
 // CLI is a fresh process every time. Expiry is ours to track and refresh is
 // ours to perform.
 func refreshSession(ctx context.Context, alias string, session Session) (Session, error) {
-	provider, err := identityProvider.Discover(ctx, session.Issuer)
+	renewed, err := identityProvider.Renew(ctx, session.Session)
+	if errors.Is(err, oauthclient.ErrSessionExpired) {
+		return Session{}, SessionExpiredError(alias)
+	}
 	if err != nil {
 		return Session{}, RefreshFailedError(alias, err)
 	}
-	token, err := identityProvider.Refresh(ctx, provider, session.ClientID, session.RefreshToken)
-	if err != nil {
-		if errors.Is(err, oidc.ErrRefreshRejected) {
-			return Session{}, SessionExpiredError(alias)
-		}
-		return Session{}, RefreshFailedError(alias, err)
-	}
-
-	renewed := session
-	renewed.AccessToken = token.AccessToken
-	renewed.ExpiresAt = token.ExpiresAt
-	// A provider that returns no new refresh token is saying the old one still
-	// stands; dropping it here would end the session at the next refresh.
-	if token.RefreshToken != "" {
-		renewed.RefreshToken = token.RefreshToken
-	}
-	return renewed, nil
+	return Session{Session: renewed, Host: session.Host}, nil
 }

@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	oauthclient "github.com/shhac/lib-agent-oauth-client"
+
 	"github.com/shhac/agent-mongo/internal/config"
 	"github.com/shhac/agent-mongo/internal/credential"
 	"github.com/shhac/agent-mongo/internal/testutil"
@@ -33,7 +35,8 @@ func TestSessionExpiry(t *testing.T) {
 		testutil.IsolateConfig(t)
 		seedOIDC(t, "prod", "corp")
 		if err := credential.SaveSession("corp", credential.Session{
-			AccessToken: "t", ExpiresAt: expiry, Host: "prod.abc.mongodb.net",
+			Session: oauthclient.Session{AccessToken: "t", ExpiresAt: expiry},
+			Host:    "prod.abc.mongodb.net",
 		}); err != nil {
 			t.Fatalf("SaveSession: %v", err)
 		}
