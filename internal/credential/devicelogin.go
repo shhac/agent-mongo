@@ -49,6 +49,18 @@ type IDPInfo struct {
 	Scopes   []string
 }
 
+// LoginFunc is the person-facing half of a login, run once the deployment has
+// said which identity provider guards it. host is recorded on the session so
+// the token is never presented to another deployment.
+type LoginFunc func(ctx context.Context, idp IDPInfo, host string) (Session, error)
+
+// DeviceLogin is the device flow's LoginFunc.
+func DeviceLogin(prompt func(DevicePrompt)) LoginFunc {
+	return func(ctx context.Context, idp IDPInfo, host string) (Session, error) {
+		return RunDeviceLogin(ctx, idp, host, prompt)
+	}
+}
+
 // RunDeviceLogin performs the interactive half of the device flow: start the
 // grant, hand the code to the person through prompt, and wait.
 //
@@ -97,8 +109,9 @@ func UseIdentityProvider(client *oauthclient.Client, clock func() time.Time) (re
 	return func() { identityProvider, now = prevClient, prevNow }
 }
 
-// deviceFlowToken is the query-path half of the device flow: read the session,
-// refresh it if it has gone stale, and never prompt.
+// sessionFlowToken is the query-path half of every flow that keeps a session
+// (device and browser alike): read the session, refresh it if it has gone
+// stale, and never prompt.
 //
 // The driver may call this twice in one authentication attempt, and an
 // interactive prompt here would fire on both. Logging in is a separate command
@@ -114,7 +127,7 @@ func UseIdentityProvider(client *oauthclient.Client, clock func() time.Time) (re
 //
 // The credential the caller resolved is not used: the session is read afresh
 // by the store, from inside the lock when a refresh is needed.
-func deviceFlowToken(
+func sessionFlowToken(
 	ctx context.Context, alias string, _ config.Credential, host string,
 ) (string, error) {
 	source := oauthclient.TokenSource{

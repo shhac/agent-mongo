@@ -58,10 +58,13 @@ when this expires?* That is `flow`.
 | `environment` | the driver reads the platform identity (`ENVIRONMENT: k8s\|azure\|gcp`) | automatic, every process | no |
 | `file` | read a JWT the platform already wrote to disk | re-read the file | no |
 | `device` | RFC 8628 device-code against the IdP | agent-mongo refreshes with its own stored refresh token; human required when that dies | yes |
+| `browser` | authorization code + PKCE in a browser, redirected to a loopback listener | same as `device` | yes |
 
 The split that matters to an agent is the last two columns. `environment` and
-`file` renew inside any ordinary command and never block. `device` is the only
-one that can hard-stop and demand a human.
+`file` renew inside any ordinary command and never block. `device` and
+`browser` are the only ones that can hard-stop and demand a human; they differ
+only in how the login is completed, and share everything after it (see
+[The browser flow](#the-browser-flow)).
 
 **There is no `command` flow.** An earlier draft had one that exec'd a
 configured argv. It is redundant: the driver's built-in `k8s` provider already
@@ -188,9 +191,10 @@ Because login needs a server to ask for `IDPInfo`, it takes a connection:
 `credential login corp --connection prod`, defaulting to the sole connection
 referencing the credential and erroring with the list when ambiguous.
 
-Device code rather than an auth-code browser redirect, because agent-mongo runs
-over SSH, in containers, and inside the `mcp` server where there is no browser
-and no loopback listener. The user code and verification URL are emitted as an
+Device code first, because agent-mongo runs over SSH, in containers, and
+inside the `mcp` server where there is no browser and no loopback listener.
+(Not device code *only*: an identity provider without the device grant needs
+[the browser flow](#the-browser-flow), added later.) The user code and verification URL are emitted as an
 `@notice` record so an agent can relay them into chat.
 
 Device code also removes the "remote host" objection entirely: the human never
@@ -428,10 +432,63 @@ Each fixed and committed on its own.
 - **`credential logout` reported success** for an OIDC credential on a
   platform-identity flow, which can never be logged in (`4731e85`).
 
+## The browser flow
+
+Added after the four phases, when the protocol client moved into
+`lib-agent-oauth-client` so other agent-* tools could log in the same way.
+
+**Why it exists.** The original non-goal read "device code covers every host
+agent-mongo runs on". It does not cover every *identity provider*: JumpCloud's
+discovery document advertises only `authorization_code` and `refresh_token`,
+with no `device_authorization_endpoint`, so a device-flow credential against a
+JumpCloud-federated cluster could never log in. MongoDB's own workforce
+federation guide also recommends the authorization code flow with PKCE and
+keeps device code for machines without a browser.
+
+**Shape.** `flow.type: "browser"`, with an optional `flow.redirect_uri`. Login
+listens on the redirect (default `http://localhost:27097/redirect`, the URI
+MongoDB's guide has administrators register for a public native client, so an
+IdP app already set up for mongosh or Compass works), opens a browser unless
+`--no-browser`, and always prints the URL as an `@notice`. Scopes are the
+server's `requestScopes` plus `openid` and `offline_access`, without which
+JumpCloud issues no refresh token and the session would end with its first
+access token. Like `device` it stores no issuer or client ID: the deployment
+supplies both at login.
+
+**Shared with `device`.** The session record, keychain storage, refresh, host
+binding, the refusal of `--allowed-hosts`, `logout`, and the listing are one
+implementation: the flows table marks both `keepsSession`, and `KeepsSession`
+is the single predicate every caller asks.
+
+**Security.** The listener binds loopback only; only a redirect carrying the
+login's state can end the wait (a forged `?error=` from another local process
+or a web page gets a 400 and is ignored); PKCE is S256 only; an RFC 9207 `iss`
+is checked when sent; discovery refuses a document naming another issuer, and
+non-https endpoints off loopback. A configured redirect must be `http` to
+`localhost`, `127.0.0.1` or `[::1]` with an explicit port and path, because the
+IdP matches it literally.
+
+**Refresh is locked** for both flows. Parallel invocations each refreshed on
+their own before, and against a provider that rotates refresh tokens every
+racer but one presented a spent token. The token path now runs through the
+library's `TokenSource` under a per-credential flock beside `config.json`
+(`sessions/<alias>.lock`), re-reads the session from config and keychain
+inside the lock, re-checks the host binding on what it read, and writes back
+only the session — refusing if a login or logout replaced it meanwhile. The
+refresh lock is always taken outside `config.Update`'s lock, never inside it.
+
+**A locked keychain is its own error.** `lib-agent-keyring` v0.2.0 refuses a
+locked keychain instead of prompting, and `storeCredential` treated any
+keychain write failure as "no keychain" and fell back to plaintext. A locked
+keychain is now reported as such on read and refused on write, for every kind,
+rather than moving a secret into `config.json`.
+
+**Not done.** Pasting the redirect URL back for a browser on another machine
+(`oauthclient.CodeFromRedirectURL` supports it; the CLI does not offer it yet).
+For a headless host the device flow remains the answer where the IdP has one.
+
 ## Non-goals
 
-- Auth-code / browser-redirect flow. Device code covers every host agent-mongo
-  runs on; a loopback listener does not.
 - A `command` flow that execs arbitrary argv. See the flow table.
 - Writing to MongoDB. Unchanged and read-only regardless of IdP-granted roles.
 - Managing the Atlas-side federation config. Registering the IdP and mapping

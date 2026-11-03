@@ -48,7 +48,7 @@ func TestValidateFlow(t *testing.T) {
 		},
 		{
 			name:    "unknown flow type",
-			flow:    &config.Flow{Type: "browser"},
+			flow:    &config.Flow{Type: "carrier-pigeon"},
 			wantErr: true,
 			wantIn:  "environment",
 		},

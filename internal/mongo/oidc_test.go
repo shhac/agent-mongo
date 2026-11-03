@@ -132,7 +132,7 @@ func TestOIDCCallbackRejectsAFlowItCannotDrive(t *testing.T) {
 	opts, err := applyAuth(options.Client(), config.Connection{ConnectionString: "mongodb+srv://c0.abc.mongodb.net/app"}, credential.Resolution{
 		Alias:      "corp",
 		Kind:       config.KindOIDC,
-		Credential: config.Credential{Flow: &config.Flow{Type: config.FlowType("browser")}},
+		Credential: config.Credential{Flow: &config.Flow{Type: config.FlowType("carrier-pigeon")}},
 	})
 	if err != nil {
 		t.Fatalf("applyAuth: %v", err)

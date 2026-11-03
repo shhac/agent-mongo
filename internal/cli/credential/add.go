@@ -9,6 +9,7 @@ import (
 	out "github.com/shhac/lib-agent-output"
 
 	"github.com/shhac/agent-mongo/internal/config"
+	credstore "github.com/shhac/agent-mongo/internal/credential"
 )
 
 // addFlags is every flag `credential add` accepts, across all kinds. Which
@@ -25,6 +26,8 @@ type addFlags struct {
 	clientID      string
 	tokenFile     string
 	device        bool
+	browser       bool
+	redirectURI   string
 	allowedHosts  []string
 }
 
@@ -33,7 +36,9 @@ type addFlags struct {
 // to the other kind is a named error rather than silently ignored.
 var (
 	scramFlagNames = []string{"username", "password", "form"}
-	oidcFlagNames  = []string{"environment", "token-resource", "client-id", "token-file", "device", "allowed-hosts"}
+	oidcFlagNames  = []string{
+		"environment", "token-resource", "client-id", "token-file", "device", "browser", "redirect-uri", "allowed-hosts",
+	}
 )
 
 func registerAdd(parent *cobra.Command) {
@@ -70,6 +75,10 @@ func registerAdd(parent *cobra.Command) {
 		"OIDC managed-identity client id (azure only)")
 	cmd.Flags().BoolVar(&flags.device, "device", false,
 		"Log in interactively against the deployment's identity provider (workforce federation)")
+	cmd.Flags().BoolVar(&flags.browser, "browser", false,
+		"Log in in a browser against the deployment's identity provider (authorization code + PKCE; for IdPs without a device grant, such as JumpCloud)")
+	cmd.Flags().StringVar(&flags.redirectURI, "redirect-uri", "",
+		"Browser flow: the loopback redirect registered with the IdP (default "+credstore.DefaultBrowserRedirectURI+")")
 	cmd.Flags().StringVar(&flags.tokenFile, "token-file", "",
 		"Absolute path to a file holding an OIDC token issued by something else")
 	cmd.Flags().StringSliceVar(&flags.allowedHosts, "allowed-hosts", nil,

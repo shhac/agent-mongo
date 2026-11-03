@@ -21,9 +21,9 @@ func TestDeviceLoginCallbackConvertsTheDriversTypes(t *testing.T) {
 	idp := useMockIDP(t, oauthclienttest.New(t))
 
 	var prompted credential.DevicePrompt
-	login := &deviceLogin{
-		host:   "c0.abc.mongodb.net",
-		prompt: func(p credential.DevicePrompt) { prompted = p },
+	login := &humanLogin{
+		host: "c0.abc.mongodb.net",
+		run:  credential.DeviceLogin(func(p credential.DevicePrompt) { prompted = p }),
 	}
 
 	cred, err := login.callback(context.Background(), &options.OIDCArgs{
@@ -71,7 +71,7 @@ func TestDeviceLoginCallbackOmitsAbsentOptionalFields(t *testing.T) {
 	provider.ExpiresIn = 0
 	idp := useMockIDP(t, provider)
 
-	login := &deviceLogin{host: "c0.abc.mongodb.net", prompt: func(credential.DevicePrompt) {}}
+	login := &humanLogin{host: "c0.abc.mongodb.net", run: credential.DeviceLogin(func(credential.DevicePrompt) {})}
 	cred, err := login.callback(context.Background(), &options.OIDCArgs{
 		IDPInfo: &options.IDPInfo{Issuer: idp.Issuer(), ClientID: "client-1"},
 	})
@@ -91,7 +91,7 @@ func TestDeviceLoginCallbackOmitsAbsentOptionalFields(t *testing.T) {
 func TestDeviceLoginCallbackHandlesMissingIDPInfo(t *testing.T) {
 	useMockIDP(t, oauthclienttest.New(t))
 
-	login := &deviceLogin{host: "c0.abc.mongodb.net", prompt: func(credential.DevicePrompt) {}}
+	login := &humanLogin{host: "c0.abc.mongodb.net", run: credential.DeviceLogin(func(credential.DevicePrompt) {})}
 	for _, args := range []*options.OIDCArgs{nil, {}} {
 		if _, err := login.callback(context.Background(), args); err == nil {
 			t.Errorf("callback(%v) succeeded with no identity provider to talk to", args)
@@ -104,7 +104,7 @@ func TestDeviceLoginCallbackReportsDenial(t *testing.T) {
 	provider.TokenError = "access_denied"
 	idp := useMockIDP(t, provider)
 
-	login := &deviceLogin{host: "c0.abc.mongodb.net", prompt: func(credential.DevicePrompt) {}}
+	login := &humanLogin{host: "c0.abc.mongodb.net", run: credential.DeviceLogin(func(credential.DevicePrompt) {})}
 	_, err := login.callback(context.Background(), &options.OIDCArgs{
 		IDPInfo: &options.IDPInfo{Issuer: idp.Issuer(), ClientID: "client-1"},
 	})

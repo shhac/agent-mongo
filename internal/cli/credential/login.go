@@ -5,6 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	oauthclient "github.com/shhac/lib-agent-oauth-client"
 	out "github.com/shhac/lib-agent-output"
 
 	"github.com/shhac/agent-mongo/internal/cli/shared"
@@ -15,7 +16,8 @@ import (
 )
 
 func registerLogin(parent *cobra.Command, globals func() *shared.GlobalFlags) {
-	parent.AddCommand(&cobra.Command{
+	var noBrowser bool
+	cmd := &cobra.Command{
 		Use:   "login <credential>",
 		Short: "Log in an OIDC credential against its deployment",
 		Args:  cobra.ExactArgs(1),
@@ -36,14 +38,13 @@ func registerLogin(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 			if err := credstore.CheckConnection(alias, conn.ConnectionString); err != nil {
 				return err
 			}
+			entry := credstore.All()[alias]
+			if !credstore.KeepsSession(entry) {
+				return credstore.NoSessionToLogInError(alias)
+			}
 
-			// The prompt is a notice on stderr rather than a record on stdout:
-			// it is not the command's result, and an agent relaying it to a
-			// person needs it before the command finishes.
 			appName := mongo.AppName(globals().Version)
-			session, err := mongo.DeviceLogin(cmd.Context(), conn, appName, func(p credstore.DevicePrompt) {
-				out.WriteNotice(cmd.ErrOrStderr(), promptText(p), "")
-			})
+			session, err := mongo.Login(cmd.Context(), conn, appName, loginFlow(cmd, entry.Flow, noBrowser))
 			if err != nil {
 				return err
 			}
@@ -53,7 +54,37 @@ func registerLogin(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 
 			return output.PrintRaw(loginReceipt(alias, connAlias, session))
 		},
-	})
+	}
+	cmd.Flags().BoolVar(&noBrowser, "no-browser", false,
+		"Browser flow: print the login URL without opening a browser")
+	parent.AddCommand(cmd)
+}
+
+// loginFlow picks the person-facing half of the login for a credential's flow.
+//
+// Either way the prompt is a notice on stderr rather than a record on stdout:
+// it is not the command's result, and an agent relaying it to a person needs
+// it before the command finishes.
+func loginFlow(cmd *cobra.Command, flow *config.Flow, noBrowser bool) credstore.LoginFunc {
+	notify := func(text string) { out.WriteNotice(cmd.ErrOrStderr(), text, "") }
+	if flow.Type != config.FlowBrowser {
+		return credstore.DeviceLogin(func(p credstore.DevicePrompt) { notify(promptText(p)) })
+	}
+	opts := credstore.BrowserLoginOptions{
+		Open:   oauthclient.OpenBrowser,
+		Prompt: func(p credstore.BrowserPrompt) { notify(browserPromptText(p)) },
+	}
+	if noBrowser {
+		opts.Open = nil
+	}
+	return credstore.BrowserLogin(flow, opts)
+}
+
+func browserPromptText(p credstore.BrowserPrompt) string {
+	if p.Opened {
+		return "A browser was opened to sign in. If it did not appear, open " + p.URL
+	}
+	return "To finish signing in, open " + p.URL + " in a browser on this machine"
 }
 
 // loginReceipt is what a completed login reports. Pure, so the shape can be

@@ -17,13 +17,14 @@ Run `agent-mongo <command> usage` for detailed per-command docs.
 - `agent-mongo credential add <name> [--username <user>] --form` — store named credential, prompting for missing fields via native OS dialog (recommended: the agent never sees the secret; overwrites if exists)
 - `agent-mongo credential add <name> --username <user> --password <pass>` — fully non-interactive variant; prefer `--form` (flag values land in shell history and agent context)
 - `agent-mongo credential add <name> --oidc --device` — identity-provider credential a person logs in to; keeps a renewable session in the OS keychain
+- `agent-mongo credential add <name> --oidc --browser [--redirect-uri <uri>]` — the same, logging in in a browser on this machine (auth code + PKCE) for IdPs with no device grant, such as JumpCloud; redirect defaults to http://localhost:27097/redirect
 - `agent-mongo credential add <name> --oidc --environment k8s|azure|gcp [--token-resource <aud>] [--client-id <id>]` — use the platform's own identity; nothing stored, no login
 - `agent-mongo credential add <name> --oidc --token-file <absolute path>` — use a JWT another tool wrote to disk; re-read on every authentication
-- `agent-mongo credential add <name> --oidc ... [--allowed-hosts <a>,<b>]` — widen where a token may be sent (default: MongoDB-owned domains and loopback); refused for --device, whose binding is fixed
-- `agent-mongo credential login <name> [-c <alias>]` — complete a --device login; prints the code and URL as a {"notice": ...} on stderr. -c only needed when several connections use the credential
+- `agent-mongo credential add <name> --oidc ... [--allowed-hosts <a>,<b>]` — widen where a token may be sent (default: MongoDB-owned domains and loopback); refused for --device and --browser, whose binding is fixed
+- `agent-mongo credential login <name> [-c <alias>] [--no-browser]` — complete a --device or --browser login; prints the code/URL as a {"notice": ...} on stderr (--browser also opens a browser unless --no-browser). -c only needed when several connections use the credential
 - `agent-mongo credential logout <name>` — end the session, keep the credential
 - `agent-mongo credential remove <name> [--force]` — remove credential (--force: remove even if referenced)
-- `agent-mongo credential list` — list credentials (passwords redacted) with kind, storage source and referencing connections; --device credentials also report loggedIn, boundTo and expiresAt
+- `agent-mongo credential list` — list credentials (passwords redacted) with kind, storage source and referencing connections; --device and --browser credentials also report loggedIn, boundTo and expiresAt
 
 ## Config
 

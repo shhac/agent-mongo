@@ -71,7 +71,7 @@ func (s *sessionStore) Load() (oauthclient.Session, error) {
 func (s *sessionStore) Save(renewed oauthclient.Session) error {
 	return config.Update(func(cfg *config.Config) error {
 		entry, ok := cfg.Credentials[s.alias]
-		if !ok || !IsDeviceFlow(entry) {
+		if !ok || !KeepsSession(entry) {
 			return SessionChangedError(s.alias)
 		}
 		current, err := storedSession(s.alias, entry)

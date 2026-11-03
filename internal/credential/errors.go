@@ -31,7 +31,7 @@ var (
 	ErrTokenUnreadable = errors.New("oidc token unreadable")
 	// ErrTokenExpired: a token was read but has already expired.
 	ErrTokenExpired = errors.New("oidc token expired")
-	// ErrNotLoggedIn: a device credential has no session yet.
+	// ErrNotLoggedIn: a credential that keeps a session has none yet.
 	ErrNotLoggedIn = errors.New("no session for this credential")
 	// ErrSessionExpired: the session cannot be renewed without a person.
 	ErrSessionExpired = errors.New("session expired")
@@ -312,7 +312,28 @@ func NoSessionToClearError(alias string) error {
 		fmt.Sprintf("Credential %q keeps no session, so there is nothing to log out of", alias),
 		out.FixableByAgent,
 	).WithCause(ErrNotLoggedIn).WithHint(
-		"Only an oidc credential on the device flow holds a session. See: agent-mongo credential list")
+		"Only an oidc credential on the device or browser flow holds a session. See: agent-mongo credential list")
+}
+
+// NoSessionToLogInError refuses a login for a credential no person logs in to:
+// its token comes from the platform or a file, so there is nothing a login
+// could store.
+func NoSessionToLogInError(alias string) error {
+	return out.New(
+		fmt.Sprintf("Credential %q does not take a login: its flow obtains tokens without a person", alias),
+		out.FixableByAgent,
+	).WithCause(ErrInvalidFlow).WithHint(
+		"Only an oidc credential on the device or browser flow is logged in to. See: agent-mongo credential list")
+}
+
+// InvalidRedirectURIError covers a browser-flow redirect URI this process
+// cannot listen on, or one an identity provider would not match.
+func InvalidRedirectURIError(alias string, cause error) error {
+	return out.New(
+		fmt.Sprintf("Credential %q has an unusable redirect URI: %v", alias, cause),
+		out.FixableByAgent,
+	).WithCause(ErrInvalidFlow).WithHint(
+		"Use the loopback URI registered with the identity provider, e.g. " + DefaultBrowserRedirectURI)
 }
 
 // LoginNotAttemptedError covers a login that connected and authenticated

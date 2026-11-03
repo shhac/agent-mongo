@@ -62,12 +62,14 @@ func addFlowFields(item map[string]any, name string, entry config.Credential) {
 	item["environment"] = flow.Environment
 	item["path"] = flow.Path
 	item["allowedHosts"] = flow.AllowedHosts
-	if credstore.IsDeviceFlow(entry) {
+	item["redirectUri"] = flow.RedirectURI
+	if credstore.KeepsSession(entry) {
 		addSessionState(item, name, entry)
 	}
 }
 
-// addSessionState reports whether a device credential can be used right now.
+// addSessionState reports whether a credential that keeps a session can be
+// used right now.
 // Never the tokens themselves: this is the row a person reads to decide whether
 // they have to log in again.
 func addSessionState(item map[string]any, name string, entry config.Credential) {

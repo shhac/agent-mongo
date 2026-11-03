@@ -121,7 +121,8 @@ agent-mongo [-c <alias>] [-f <fmt>] [-F/--full] [-e/--expand <fields>] [-t/--tim
 │   │                    [--client-id <id>] [--allowed-hosts <a>,<b>]
 │   ├── add <name> --oidc --token-file <path> [--allowed-hosts <a>,<b>]
 │   ├── add <name> --oidc --device
-│   ├── login <name> [-c <alias>]
+│   ├── add <name> --oidc --browser [--redirect-uri <uri>]
+│   ├── login <name> [-c <alias>] [--no-browser]
 │   ├── logout <name>
 │   ├── remove <name> [--force]
 │   ├── list
@@ -242,6 +243,12 @@ agent-mongo connection add prod "mongodb+srv://c0.abc.mongodb.net/app" --credent
 agent-mongo credential login corp
 # -> {"notice":"To finish signing in, open https://idp/activate?user_code=WDJB-MJHT ..."}
 
+# The same, for an IdP with no device grant (JumpCloud, for one): log in in a
+# browser on this machine, redirected back to a loopback listener
+agent-mongo credential add jc --oidc --browser
+agent-mongo credential login jc
+# -> {"notice":"A browser was opened to sign in. If it did not appear, open https://..."}
+
 # The platform's own identity, no login and nothing stored (workload)
 agent-mongo credential add ci --oidc --environment k8s
 agent-mongo credential add azfn --oidc --environment azure --token-resource api://mongodb-atlas
@@ -256,6 +263,7 @@ agent-mongo credential logout corp
 | Flow | Obtains a token by | Needs a person | Stores |
 | --- | --- | --- | --- |
 | `--device` | RFC 8628 device code against the deployment's IdP | at login, then roughly weekly | session in the OS keychain |
+| `--browser` | authorization code + PKCE in a browser, redirected to `http://localhost:27097/redirect` (MongoDB's documented registration; `--redirect-uri` to change) | at login, then roughly weekly | session in the OS keychain |
 | `--environment` | the driver reads the platform identity (`k8s`, `azure`, `gcp`) | never | nothing |
 | `--token-file` | reads a JWT another tool issued | never | nothing |
 
@@ -276,8 +284,8 @@ MongoDB-owned domains and loopback. The driver applies its own list to the
 interactive flow alone, so without this a workload flow would hand a live
 platform token to whatever host the connection string named, and agent-mongo
 lets an agent add connections. `--allowed-hosts` widens it for a self-hosted
-deployment. A device session is additionally bound to the deployment it was
-obtained for and is never presented elsewhere; that binding is deliberately not
+deployment. A device or browser session is additionally bound to the
+deployment it was obtained for and is never presented elsewhere; that binding is deliberately not
 overridable, because its refresh token is the one thing in the keychain an agent
 cannot otherwise reach.
 

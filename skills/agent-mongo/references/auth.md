@@ -19,7 +19,8 @@ secret. The connection must use TLS (`mongodb+srv://`, or `tls=true`).
 | --- | --- | --- | --- |
 | `--environment k8s\|azure\|gcp` | the process already has a platform identity: a pod, an Azure VM or Function, a GCE instance | never | nothing |
 | `--token-file <path>` | something else already writes a JWT to disk (`az`, `gcloud`, a sidecar) | never | nothing |
-| `--device` | a person is authenticating as themselves | at login, then roughly weekly | session in the OS keychain |
+| `--device` | a person is authenticating as themselves, on any device | at login, then roughly weekly | session in the OS keychain |
+| `--browser [--redirect-uri <uri>]` | the same, but the IdP has no device grant (JumpCloud) — the login opens a browser on this machine | at login, then roughly weekly | session in the OS keychain |
 
 ```bash
 # Platform identity. k8s also covers EKS/IRSA, AKS and GKE.
@@ -34,6 +35,12 @@ agent-mongo credential add eks --oidc --token-file /var/run/secrets/token
 agent-mongo credential add corp --oidc --device
 agent-mongo connection add prod "mongodb+srv://c0.abc.mongodb.net/app" --credential corp
 agent-mongo credential login corp -c prod
+
+# A person logs in in a browser, for an IdP without the device grant. The
+# redirect defaults to http://localhost:27097/redirect (what MongoDB's guide
+# registers); --redirect-uri must match the IdP app's registration exactly.
+agent-mongo credential add jc --oidc --browser
+agent-mongo credential login jc            # --no-browser prints the URL only
 ```
 
 `credential login` needs a connection because the deployment is what says which
@@ -84,7 +91,7 @@ platform token to whatever host the connection string named.
 
 `--allowed-hosts 'db-*.corp.example.com,mongo.corp.example.com'` widens it for a
 self-hosted deployment; patterns are globs and matching ignores case. It is
-refused for `--device`, whose session is bound to the deployment (its whole
+refused for `--device` and `--browser`, whose session is bound to the deployment (its whole
 seed list) it was obtained for and is never presented elsewhere.
 
 ## Why a team might want this

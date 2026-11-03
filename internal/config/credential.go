@@ -28,6 +28,12 @@ const (
 	// where agent-mongo holds material of its own, and the only one that can
 	// require a human before a query will run.
 	FlowDevice FlowType = "device"
+	// FlowBrowser: a person logs in in a browser with the authorization code
+	// grant and PKCE, redirected back to a loopback listener, and agent-mongo
+	// keeps the resulting session exactly as it does for FlowDevice. The flow
+	// for identity providers that offer no device grant (JumpCloud among
+	// them), and the one MongoDB recommends for hosts with a browser.
+	FlowBrowser FlowType = "browser"
 )
 
 // Environment values the driver implements for FlowEnvironment.
@@ -53,6 +59,10 @@ type Flow struct {
 	// Path is the file holding the token, for FlowFile. Absolute, because a
 	// CLI is run from wherever the caller happens to be.
 	Path string `json:"path,omitempty"`
+	// RedirectURI is the loopback redirect registered with the identity
+	// provider, for FlowBrowser. Empty means MongoDB's documented default,
+	// http://localhost:27097/redirect.
+	RedirectURI string `json:"redirect_uri,omitempty"`
 	// AllowedHosts limits the hosts this credential's token may be sent to.
 	// Empty means the built-in default; see credential.DefaultAllowedHosts.
 	AllowedHosts []string `json:"allowed_hosts,omitempty"`
@@ -63,7 +73,7 @@ type Credential struct {
 	Username string `json:"username,omitempty"`
 	Password string `json:"password,omitempty"`
 	Flow     *Flow  `json:"flow,omitempty"`
-	// Session is the stored device-flow session, as JSON. Holds the keychain
+	// Session is the stored device- or browser-flow session, as JSON. Holds the keychain
 	// sentinel whenever a keychain is available, which is the normal case: it
 	// is the one piece of OIDC material agent-mongo keeps.
 	Session string `json:"session,omitempty"`

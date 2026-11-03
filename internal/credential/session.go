@@ -83,7 +83,7 @@ func storeSession(alias string, cred config.Credential, session Session) error {
 // It deliberately does not refresh: an expired session may still be renewable,
 // and finding out is the callback's job.
 func (r Resolution) RequireSession() error {
-	if !IsDeviceFlow(r.Credential) {
+	if !KeepsSession(r.Credential) {
 		return nil
 	}
 	session, err := decodeSession(r.Alias, r.Credential.Session)
@@ -117,7 +117,7 @@ func ClearSession(alias string) error {
 		if !ok {
 			return notFoundError(alias, aliasesOf(cfg.Credentials))
 		}
-		if !IsDeviceFlow(entry) {
+		if !KeepsSession(entry) {
 			return NoSessionToClearError(alias)
 		}
 		_ = keychain.Delete(sessionField.account(alias))
@@ -127,15 +127,21 @@ func ClearSession(alias string) error {
 	})
 }
 
-// IsDeviceFlow reports whether a credential keeps a session.
+// KeepsSession reports whether a credential keeps a session: an OIDC
+// credential on a flow a person logs in to.
 //
-// Asked in three places — logging out, describing a session, and rendering a
-// row — and previously written at three different strengths, so logging out an
-// OIDC credential on a platform-identity flow reported success and told the
-// person to log in again, for a credential that can never be logged in.
-func IsDeviceFlow(entry config.Credential) bool {
-	return entry.ResolvedKind() == config.KindOIDC &&
-		entry.Flow != nil && entry.Flow.Type == config.FlowDevice
+// Asked wherever a session matters — logging in and out, describing a
+// session, rendering a row, renewing one — and previously written at several
+// strengths, so logging out an OIDC credential on a platform-identity flow
+// reported success and told the person to log in again, for a credential that
+// can never be logged in. The flows table is the one place that says which
+// flows qualify.
+func KeepsSession(entry config.Credential) bool {
+	if entry.ResolvedKind() != config.KindOIDC || entry.Flow == nil {
+		return false
+	}
+	h, ok := flowHandlerFor(entry.Flow.Type)
+	return ok && h.keepsSession
 }
 
 // SessionInfo is what may safely be shown about a stored session: whether there
@@ -152,7 +158,7 @@ type SessionInfo struct {
 // session, an unreadable one, or a kind that keeps none all read as "not logged
 // in", because this answers a listing rather than an authentication.
 func DescribeSession(alias string, entry config.Credential) SessionInfo {
-	if !IsDeviceFlow(entry) {
+	if !KeepsSession(entry) {
 		return SessionInfo{}
 	}
 

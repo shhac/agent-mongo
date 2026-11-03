@@ -107,11 +107,23 @@ COMMANDS:
     is bound to the hosts it was obtained for and is not sent anywhere else,
     and --allowed-hosts is refused for this flow for the same reason.
 
-  credential login <name> [-c <alias>]
-    Log in an --oidc --device credential against its deployment. Prints the
-    code and verification URL as a {"notice": ...} on stderr; the person can
-    complete it on any device. -c/--connection is needed only when several
-    connections use the credential.
+  credential add <name> --oidc --browser [--redirect-uri <uri>]
+    The same as --device, for an identity provider that offers no device
+    grant (JumpCloud, for one), and the flow MongoDB recommends where there
+    is a browser: the login opens a browser on this machine and the provider
+    redirects back to a loopback listener (authorization code + PKCE). The
+    redirect defaults to http://localhost:27097/redirect, the URI MongoDB's
+    workforce federation guide registers; --redirect-uri names another
+    loopback one, exactly as registered with the identity provider. The
+    session is kept, renewed and bound exactly as for --device.
+
+  credential login <name> [-c <alias>] [--no-browser]
+    Log in an --oidc --device or --browser credential against its deployment.
+    For --device, prints the code and verification URL as a {"notice": ...}
+    on stderr; the person can complete it on any device. For --browser, opens
+    a browser (unless --no-browser) and prints the URL the same way; the
+    login must be completed on this machine. -c/--connection is needed only
+    when several connections use the credential.
     Excluded from the MCP server, so completing an access window stays a
     deliberate act at a terminal.
 
@@ -127,8 +139,9 @@ COMMANDS:
     List all stored credentials (passwords always redacted).
     Shows each credential's kind, which connections reference it, and for
     oidc credentials the flow, environment and any allowed-hosts override.
-    A device credential also reports whether it is logged in, the host its
-    session is bound to, and when that session expires. Never any token.
+    A device or browser credential also reports whether it is logged in, the
+    host its session is bound to, and when that session expires. Never any
+    token.
 
 WORKFLOW:
   1. Store credential:   agent-mongo credential add acme --form
@@ -141,7 +154,8 @@ KINDS:
   scram  username + password (the default; an absent kind reads as scram)
   oidc   MONGODB-OIDC via an identity provider; holds a flow, not a secret
          flows: environment (platform identity), file (a token on disk),
-                device (a person logs in; the session is kept and renewed)
+                device / browser (a person logs in; the session is kept
+                and renewed)
 
 RESOLUTION: When a connection references a credential, auth is passed to the MongoDB
 driver. A scram credential supplies the username and password, keeping whatever

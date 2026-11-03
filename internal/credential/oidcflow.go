@@ -4,6 +4,8 @@ import (
 	"context"
 	"path/filepath"
 
+	oauthclient "github.com/shhac/lib-agent-oauth-client"
+
 	"github.com/shhac/agent-mongo/internal/config"
 )
 
@@ -25,6 +27,9 @@ type flowHandler struct {
 	// the recipe, and the target host because a stored session is bound to the
 	// deployment it was obtained for.
 	token func(ctx context.Context, alias string, cred config.Credential, host string) (string, error)
+	// keepsSession marks the flows a person logs in to, whose session
+	// agent-mongo stores, renews, and can be logged out of.
+	keepsSession bool
 }
 
 var flows = map[config.FlowType]flowHandler{
@@ -42,7 +47,15 @@ var flows = map[config.FlowType]flowHandler{
 		// Deliberately absent from the widen set: this flow's refresh token
 		// lives in the keychain, which is exactly the material an agent cannot
 		// otherwise obtain, so its binding is not overridable.
-		token: deviceFlowToken,
+		token:        sessionFlowToken,
+		keepsSession: true,
+	},
+	config.FlowBrowser: {
+		validate: validateBrowserFlow,
+		// Not widenable, for the same reason as the device flow: the session
+		// it keeps is material an agent cannot otherwise reach.
+		token:        sessionFlowToken,
+		keepsSession: true,
 	},
 }
 
@@ -128,6 +141,30 @@ func readFileFlowToken(
 	_ context.Context, _ string, cred config.Credential, _ string,
 ) (string, error) {
 	return ReadTokenFile(cred.Flow.Path)
+}
+
+// DefaultBrowserRedirectURI is the redirect MongoDB's workforce identity
+// federation guide has administrators register for a native client, so a
+// browser login works against an IdP app set up for mongosh or Compass.
+const DefaultBrowserRedirectURI = "http://localhost:27097/redirect"
+
+// browserRedirect is the loopback redirect a browser-flow credential logs in
+// with.
+func browserRedirect(flow *config.Flow) string {
+	if flow == nil || flow.RedirectURI == "" {
+		return DefaultBrowserRedirectURI
+	}
+	return flow.RedirectURI
+}
+
+// validateBrowserFlow checks the redirect URI is a loopback one this process
+// can listen on. Like the device flow it stores no issuer or client id: the
+// deployment supplies both at login.
+func validateBrowserFlow(alias string, flow *config.Flow) error {
+	if _, err := oauthclient.ParseLoopbackRedirect(browserRedirect(flow)); err != nil {
+		return InvalidRedirectURIError(alias, err)
+	}
+	return nil
 }
 
 // validateDeviceFlow has nothing to check. The flow stores no issuer and no

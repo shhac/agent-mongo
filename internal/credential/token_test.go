@@ -280,7 +280,7 @@ func TestAccessTokenRejectsAnUnregisteredFlow(t *testing.T) {
 	res := Resolution{
 		Alias:      "corp",
 		Kind:       config.KindOIDC,
-		Credential: config.Credential{Flow: &config.Flow{Type: config.FlowType("browser")}},
+		Credential: config.Credential{Flow: &config.Flow{Type: config.FlowType("carrier-pigeon")}},
 	}
 	if _, err := res.AccessToken(context.Background(), "c0.abc.mongodb.net"); !errors.Is(err, ErrInvalidFlow) {
 		t.Errorf("error = %v, want ErrInvalidFlow", err)

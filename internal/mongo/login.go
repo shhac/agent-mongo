@@ -12,21 +12,21 @@ import (
 	"github.com/shhac/agent-mongo/internal/mongouri"
 )
 
-// deviceLogin is the driver-facing half of an interactive login: it converts
-// between the driver's OIDC types and agent-mongo's, and remembers the session
-// the flow produced.
+// humanLogin is the driver-facing half of an interactive login: it converts
+// between the driver's OIDC types and agent-mongo's, runs the flow's
+// person-facing half, and remembers the session it produced.
 //
-// A type rather than a closure inside DeviceLogin so the conversion can be
+// A type rather than a closure inside Login so the conversion can be
 // exercised directly. Everything fiddly lives here — the server's IdP metadata
 // may be absent, and the driver wants pointers for the optional fields — and
 // none of it would otherwise run outside a live OIDC-configured deployment.
-type deviceLogin struct {
+type humanLogin struct {
 	host    string
-	prompt  func(credential.DevicePrompt)
+	run     credential.LoginFunc
 	session credential.Session
 }
 
-func (d *deviceLogin) callback(
+func (d *humanLogin) callback(
 	ctx context.Context, args *options.OIDCArgs,
 ) (*options.OIDCCredential, error) {
 	var idp credential.IDPInfo
@@ -38,7 +38,7 @@ func (d *deviceLogin) callback(
 		}
 	}
 
-	session, err := credential.RunDeviceLogin(ctx, idp, d.host, d.prompt)
+	session, err := d.run(ctx, idp, d.host)
 	if err != nil {
 		return nil, err
 	}
@@ -56,23 +56,24 @@ func (d *deviceLogin) callback(
 	return result, nil
 }
 
-// DeviceLogin performs an interactive OIDC login against a deployment and
-// returns the session to store.
+// Login performs an interactive OIDC login against a deployment with the
+// given flow and returns the session to store.
 //
 // It connects rather than talking to the identity provider directly, because
 // the deployment is what says which provider guards it: the driver's human flow
 // asks the server for its IdP metadata and hands it to the callback. That is
-// why the device flow stores no issuer or client id of its own, and why a login
+// why the flows store no issuer or client id of their own, and why a login
 // needs a connection.
 //
-// No operation timeout is applied. A person has to read a code, open a link and
-// approve on another device, which is not a query.
-func DeviceLogin(
-	ctx context.Context, conn config.Connection, appName string, prompt func(credential.DevicePrompt),
+// No operation timeout is applied. A person has to read a code or open a link
+// and approve, which is not a query; the driver bounds its human callback at
+// five minutes.
+func Login(
+	ctx context.Context, conn config.Connection, appName string, run credential.LoginFunc,
 ) (credential.Session, error) {
-	login := &deviceLogin{
-		host:   mongouri.HostKey(conn.ConnectionString),
-		prompt: prompt,
+	login := &humanLogin{
+		host: mongouri.HostKey(conn.ConnectionString),
+		run:  run,
 	}
 
 	clientOpts := baseClientOptions(conn.ConnectionString, appName).

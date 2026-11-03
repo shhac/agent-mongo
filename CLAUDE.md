@@ -84,15 +84,16 @@ internal/
   `internal/credential` registers each one (validation, whether its
   allowed-hosts may be widened, how it obtains a token). `environment` leaves
   the driver to read a platform identity; `file` reads a JWT another tool wrote;
-  `device` logs a person in and keeps a keychain-backed session that
-  agent-mongo refreshes itself — the driver never hands a per-process CLI its
-  refresh token and never checks expiry.
+  `device` and `browser` log a person in (device code, or auth code + PKCE on
+  a loopback redirect) and keep a keychain-backed session that agent-mongo
+  refreshes itself, under a per-credential lock — the driver never hands a
+  per-process CLI its refresh token and never checks expiry.
 - **OIDC safety**: an OIDC connection must use TLS and every host in its seed
   list must be on the credential's allowlist (the driver authenticates to each
   seed, not only the first), checked when a connection is wired up and again
   at connect. The driver applies its own list only to the human flow, so a
   machine flow would otherwise send a platform token wherever the connection
-  string named. A device session is additionally bound to the whole seed list
+  string named. A device or browser session is additionally bound to the whole seed list
   it was obtained for (`mongouri.HostKey`) and fails closed when either side is
   unknown; its binding is not overridable, unlike the other flows'
   `--allowed-hosts`.

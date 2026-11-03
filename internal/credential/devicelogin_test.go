@@ -286,8 +286,8 @@ func TestIsDeviceFlow(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := IsDeviceFlow(tt.cred); got != tt.want {
-				t.Errorf("IsDeviceFlow() = %v, want %v", got, tt.want)
+			if got := KeepsSession(tt.cred); got != tt.want {
+				t.Errorf("KeepsSession() = %v, want %v", got, tt.want)
 			}
 		})
 	}

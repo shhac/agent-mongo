@@ -47,6 +47,14 @@ var flowSelectors = []flowSelector{
 		flowType: config.FlowDevice,
 		build:    func(addFlags, *config.Flow) {},
 	},
+	{
+		// Like the device flow it stores no issuer or client id. What it does
+		// store is the redirect the IdP app was registered with, because the
+		// provider matches it literally.
+		flag:     "browser",
+		flowType: config.FlowBrowser,
+		build:    func(flags addFlags, flow *config.Flow) { flow.RedirectURI = flags.redirectURI },
+	},
 }
 
 func selectorFlagNames() []string {
@@ -89,6 +97,12 @@ func flowFromFlags(cmd *cobra.Command, flags addFlags) (*config.Flow, error) {
 	}
 
 	selector := chosen[0]
+	if cmd.Flags().Changed("redirect-uri") && selector.flowType != config.FlowBrowser {
+		return nil, out.New(
+			"--redirect-uri applies only to the browser flow",
+			out.FixableByAgent,
+		).WithHint("Drop --redirect-uri, or use --browser.")
+	}
 	flow := &config.Flow{Type: selector.flowType}
 	selector.build(flags, flow)
 
@@ -136,8 +150,11 @@ func addOIDC(cmd *cobra.Command, name string, flags addFlags) error {
 		"hint": "Use with: agent-mongo connection add <alias> <uri> --credential " + name +
 			" (the URI must use TLS)",
 	}
-	if flow.Type == config.FlowDevice {
+	if credstore.KeepsSession(config.Credential{Kind: config.KindOIDC, Flow: flow}) {
 		result["hint"] = "Log in before querying: agent-mongo credential login " + name
+	}
+	if flow.RedirectURI != "" {
+		result["redirectUri"] = flow.RedirectURI
 	}
 	if flow.Environment != "" {
 		result["environment"] = flow.Environment
