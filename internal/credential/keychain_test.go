@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 
+	keyring "github.com/shhac/lib-agent-keyring"
+
 	"github.com/shhac/agent-mongo/internal/config"
 )
 
@@ -22,6 +24,7 @@ type fakeKeychain struct {
 	failSet   map[string]bool // account → force Set error
 	deletes   []string
 	available bool
+	locked    bool
 }
 
 func newFakeKeychain() *fakeKeychain {
@@ -34,9 +37,27 @@ func (f *fakeKeychain) Available() bool {
 	return f.available
 }
 
+func (f *fakeKeychain) Status() keyring.Status {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case !f.available:
+		return keyring.Unavailable
+	case f.locked:
+		return keyring.Locked
+	default:
+		return keyring.Ready
+	}
+}
+
+// Get and Set behave as lib-agent-keyring does on a locked store: the entry
+// reads as missing and the write is refused.
 func (f *fakeKeychain) Get(account string) (string, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.locked {
+		return "", false
+	}
 	v, ok := f.entries[account]
 	return v, ok
 }
@@ -44,6 +65,9 @@ func (f *fakeKeychain) Get(account string) (string, bool) {
 func (f *fakeKeychain) Set(account, secret string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.locked {
+		return keyring.ErrLocked
+	}
 	if f.failSet[account] {
 		return errors.New("keychain write denied")
 	}

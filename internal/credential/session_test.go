@@ -49,7 +49,17 @@ func deviceCredential(t *testing.T, session Session) config.Credential {
 
 func deviceResolution(t *testing.T, session Session) Resolution {
 	t.Helper()
-	return Resolution{Alias: "corp", Kind: config.KindOIDC, Credential: deviceCredential(t, session)}
+	return stagedResolution(t, deviceCredential(t, session))
+}
+
+// stagedResolution stages cred in an isolated config as well as returning its
+// resolution, because the token path reads the session afresh from storage —
+// the resolved copy it is handed is only a snapshot.
+func stagedResolution(t *testing.T, cred config.Credential) Resolution {
+	t.Helper()
+	testutil.IsolateConfig(t)
+	testutil.StageCredential(t, "corp", cred)
+	return Resolution{Alias: "corp", Kind: config.KindOIDC, Credential: cred}
 }
 
 func liveSession(issuer string) Session {
@@ -205,11 +215,7 @@ func TestDeviceFlowReportsAnUnreachableProviderAsRetryable(t *testing.T) {
 
 func TestDeviceFlowRequiresALogin(t *testing.T) {
 	fixedClock(t, frozen)
-	res := Resolution{
-		Alias:      "corp",
-		Kind:       config.KindOIDC,
-		Credential: config.Credential{Flow: &config.Flow{Type: config.FlowDevice}},
-	}
+	res := stagedResolution(t, config.Credential{Kind: config.KindOIDC, Flow: &config.Flow{Type: config.FlowDevice}})
 	err := getToken(res, testHost)
 	if !errors.Is(err, ErrNotLoggedIn) {
 		t.Fatalf("error = %v, want ErrNotLoggedIn", err)
@@ -234,14 +240,11 @@ func TestDeviceFlowReportsAnUnrenewableSession(t *testing.T) {
 
 func TestDeviceFlowRejectsACorruptSession(t *testing.T) {
 	fixedClock(t, frozen)
-	res := Resolution{
-		Alias: "corp",
-		Kind:  config.KindOIDC,
-		Credential: config.Credential{
-			Flow:    &config.Flow{Type: config.FlowDevice},
-			Session: "not json",
-		},
-	}
+	res := stagedResolution(t, config.Credential{
+		Kind:    config.KindOIDC,
+		Flow:    &config.Flow{Type: config.FlowDevice},
+		Session: "not json",
+	})
 	if err := getToken(res, testHost); !errors.Is(err, ErrSessionExpired) {
 		t.Errorf("error = %v, want a corrupt session to read as needing a fresh login", err)
 	}

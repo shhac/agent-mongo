@@ -37,6 +37,13 @@ var (
 	ErrSessionExpired = errors.New("session expired")
 	// ErrSessionHostMismatch: the session belongs to a different deployment.
 	ErrSessionHostMismatch = errors.New("session bound to a different host")
+	// ErrKeychainLocked: the OS keychain is locked, so a secret in it can be
+	// neither read nor written without putting an unlock prompt in front of
+	// someone.
+	ErrKeychainLocked = errors.New("keychain locked")
+	// ErrSessionChanged: the session was replaced or removed while it was
+	// being refreshed, so the refresh result is discarded.
+	ErrSessionChanged = errors.New("session changed during refresh")
 	// ErrRefreshFailed: renewal failed for a reason a retry might fix.
 	ErrRefreshFailed = errors.New("session refresh failed")
 )
@@ -317,4 +324,29 @@ func LoginNotAttemptedError() error {
 		out.FixableByHuman,
 	).WithCause(ErrNotLoggedIn).WithHint(
 		"Check the cluster has workforce identity federation configured, and that the connection points at it. OIDC needs MongoDB 7.0+ Enterprise or Atlas M10+.")
+}
+
+// KeychainLockedError refuses to read or write a keychain-held secret while the
+// keychain is locked.
+//
+// Refusing is the point. Reading would prompt, and several prompts at once have
+// wedged macOS's SecurityAgent; writing a fallback copy to config.json instead
+// would quietly move a secret out of the keychain because it happened to be
+// locked at that moment.
+func KeychainLockedError(alias string) error {
+	return out.New(
+		fmt.Sprintf("The OS keychain is locked, so the secret for credential %q cannot be used", alias),
+		out.FixableByHuman,
+	).WithCause(ErrKeychainLocked).WithHint(
+		"Unlock the login keychain (log in at the machine, or run: security unlock-keychain), then retry.")
+}
+
+// SessionChangedError covers a refresh whose result was thrown away because the
+// stored session was replaced (a new login) or removed (a logout) meanwhile.
+// Writing it would undo that change.
+func SessionChangedError(alias string) error {
+	return out.New(
+		fmt.Sprintf("The session for credential %q changed while it was being renewed", alias),
+		out.FixableByRetry,
+	).WithCause(ErrSessionChanged).WithHint("Retry the command.")
 }

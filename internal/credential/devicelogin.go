@@ -7,10 +7,10 @@ package credential
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	oauthclient "github.com/shhac/lib-agent-oauth-client"
+	out "github.com/shhac/lib-agent-output"
 
 	"github.com/shhac/agent-mongo/internal/config"
 )
@@ -104,56 +104,37 @@ func UseIdentityProvider(client *oauthclient.Client, clock func() time.Time) (re
 // interactive prompt here would fire on both. Logging in is a separate command
 // for that reason, and a session that cannot be renewed without a person is an
 // ordinary self-correcting error.
-func deviceFlowToken(
-	ctx context.Context, alias string, cred config.Credential, host string,
-) (string, error) {
-	session, err := decodeSession(alias, cred.Session)
-	if err != nil {
-		return "", err
-	}
-
-	// The token was issued for one deployment and is not shown to another. The
-	// driver binds nothing, and an agent can point a connection wherever it
-	// likes, so this is the check that makes a stored session safe to keep.
-	//
-	// It fails closed. An empty target is a URI whose host could not be read,
-	// and an empty binding is a session that was never tied to a deployment;
-	// neither is a reason to hand over a token, and skipping the check for
-	// either would make an unreadable connection string the way around it.
-	if host == "" || session.Host == "" || !strings.EqualFold(session.Host, host) {
-		return "", SessionHostMismatchError(alias, session.Host, host)
-	}
-
-	if session.usable() {
-		return session.AccessToken, nil
-	}
-	if session.RefreshToken == "" {
-		return "", SessionExpiredError(alias)
-	}
-
-	refreshed, err := refreshSession(ctx, alias, session)
-	if err != nil {
-		return "", err
-	}
-	if err := storeSession(alias, cred, refreshed); err != nil {
-		return "", err
-	}
-	return refreshed.AccessToken, nil
-}
-
-// refreshSession renews the access token against the provider that issued it.
 //
-// The driver never does this for agent-mongo: it hands a callback the refresh
+// The driver never refreshes for agent-mongo: it hands a callback the refresh
 // token only when an earlier callback in the same client returned one, and a
 // CLI is a fresh process every time. Expiry is ours to track and refresh is
-// ours to perform.
-func refreshSession(ctx context.Context, alias string, session Session) (Session, error) {
-	renewed, err := identityProvider.Renew(ctx, session.Session)
-	if errors.Is(err, oauthclient.ErrSessionExpired) {
-		return Session{}, SessionExpiredError(alias)
+// ours to perform — under a lock, because several invocations at once is the
+// ordinary case for an agent, and a provider that rotates refresh tokens
+// accepts each one once.
+//
+// The credential the caller resolved is not used: the session is read afresh
+// by the store, from inside the lock when a refresh is needed.
+func deviceFlowToken(
+	ctx context.Context, alias string, _ config.Credential, host string,
+) (string, error) {
+	source := oauthclient.TokenSource{
+		Store:    newSessionStore(alias, host),
+		Client:   identityProvider,
+		LockPath: sessionLockPath(alias),
+		Leeway:   refreshLeeway,
+		Now:      func() time.Time { return now() },
 	}
-	if err != nil {
-		return Session{}, RefreshFailedError(alias, err)
+	token, err := source.Token(ctx)
+	if err == nil {
+		return token, nil
 	}
-	return Session{Session: renewed, Host: session.Host}, nil
+	var own *out.Error
+	switch {
+	case errors.As(err, &own):
+		return "", err
+	case errors.Is(err, oauthclient.ErrSessionExpired):
+		return "", SessionExpiredError(alias)
+	default:
+		return "", RefreshFailedError(alias, err)
+	}
 }

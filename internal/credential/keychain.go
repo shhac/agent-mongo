@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/shhac/lib-agent-cli/creds"
+	keyring "github.com/shhac/lib-agent-keyring"
 	out "github.com/shhac/lib-agent-output"
 
 	"github.com/shhac/agent-mongo/internal/config"
@@ -16,12 +17,20 @@ import (
 // single package-level value rather than threading a store through each call.
 type keychainStore interface {
 	Available() bool
+	Status() keyring.Status
 	Get(account string) (string, bool)
 	Set(account, secret string) error
 	Delete(account string) error
 }
 
 var keychain keychainStore = creds.NewKeychain(Service)
+
+// keychainLocked reports a keychain that exists but cannot be used without an
+// unlock prompt. Such a keychain reads every entry as missing and refuses every
+// write, so both have to be told apart from a genuinely absent secret.
+func keychainLocked() bool {
+	return keychain.Available() && keychain.Status() == keyring.Locked
+}
 
 // secretField is one field of a credential whose value may live in the OS
 // keychain, with the Sentinel standing in for it in config.json.
@@ -65,6 +74,9 @@ func resolveFields(fields []secretField, alias string, entry config.Credential) 
 			continue
 		}
 		stored, found := lookupField(field, alias, entry)
+		if !found && keychainLocked() {
+			return config.Credential{}, KeychainLockedError(alias)
+		}
 		if !found {
 			return config.Credential{}, field.missing(alias)
 		}
@@ -87,6 +99,12 @@ func storeCredential(h kindHandler, alias string, cred config.Credential) (strin
 		return "", err
 	}
 
+	// A locked keychain refuses the write, and the plaintext fallback below is
+	// for hosts with no keychain at all — not for one that is merely locked.
+	if hasSecrets(h.fields, cred) && keychainLocked() {
+		return "", KeychainLockedError(alias)
+	}
+
 	storage := StorageConfig
 	err := config.Update(func(cfg *config.Config) error {
 		if len(h.fields) > 0 && keychain.Available() {
@@ -107,6 +125,16 @@ func storeCredential(h kindHandler, alias string, cred config.Credential) (strin
 		return nil
 	})
 	return storage, err
+}
+
+// hasSecrets reports whether an entry fills any of its kind's secret fields.
+func hasSecrets(fields []secretField, cred config.Credential) bool {
+	for _, field := range fields {
+		if *field.value(&cred) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // writeFieldsToKeychain writes every declared field and returns the entry with
