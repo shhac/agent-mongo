@@ -19,10 +19,13 @@ func registerLogin(parent *cobra.Command, globals func() *shared.GlobalFlags) {
 	var noBrowser bool
 	cmd := &cobra.Command{
 		Use:   "login <credential>",
-		Short: "Log in an OIDC credential against its deployment",
+		Short: "Log in a credential that keeps a session (OIDC device/browser, AWS aws-vault)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			alias := args[0]
+			if credstore.All()[alias].ResolvedKind() == config.KindAWS {
+				return loginAWS(cmd, alias)
+			}
 
 			// The root's -c/--connection, not a flag of our own: declaring
 			// one here shadowed the persistent flag, and cobra drops a

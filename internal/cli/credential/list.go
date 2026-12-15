@@ -47,6 +47,8 @@ func listItem(name string, entry config.Credential) map[string]any {
 		item["password"] = "***"
 	case config.KindOIDC:
 		addFlowFields(item, name, entry)
+	case config.KindAWS:
+		addAWSFields(item, name, entry)
 	}
 	return item
 }

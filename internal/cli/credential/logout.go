@@ -17,7 +17,7 @@ import (
 func registerLogout(parent *cobra.Command) {
 	parent.AddCommand(&cobra.Command{
 		Use:   "logout <name>",
-		Short: "End an OIDC credential's session without removing it",
+		Short: "End a credential's session without removing it",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			name := args[0]
