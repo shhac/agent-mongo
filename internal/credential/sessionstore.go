@@ -71,7 +71,7 @@ func (s *sessionStore) Load() (oauthclient.Session, error) {
 func (s *sessionStore) Save(renewed oauthclient.Session) error {
 	return config.Update(func(cfg *config.Config) error {
 		entry, ok := cfg.Credentials[s.alias]
-		if !ok || entry.ResolvedKind() != config.KindOIDC || !KeepsSession(entry) {
+		if !ok || !oidcKeepsSession(entry) {
 			return SessionChangedError(s.alias)
 		}
 		current, err := storedSession(s.alias, entry)
@@ -98,7 +98,7 @@ func (s *sessionStore) Save(renewed oauthclient.Session) error {
 	})
 }
 
-func (s *sessionStore) Delete() error { return ClearSession(s.alias) }
+func (s *sessionStore) Delete() error { return clearSession(s.alias, oidcKeepsSession) }
 
 // storedSession reads a credential's session from wherever it lives.
 func storedSession(alias string, entry config.Credential) (Session, error) {

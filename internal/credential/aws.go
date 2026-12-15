@@ -40,6 +40,18 @@ func SupportedAWSSources() []string { return sortedNames(awsSources) }
 // empty and the generic storage skips it.
 var awsFields = []secretField{sessionField}
 
+// requireAWSSession is the kinds-table hook, called only for an entry
+// awsKeepsSession accepted: the session is usable exactly when AWSKeys would
+// hand its keys over.
+//
+// It goes to the session directly rather than through AWSKeys, whose
+// wrong-kind error lists the supported kinds — which is the table this hook is
+// registered in, and so an initialization cycle.
+func requireAWSSession(r Resolution) error {
+	_, err := r.awsSession(*r.Credential.AWS)
+	return err
+}
+
 // validateAWS is the kinds-table hook. It runs on every read as well as every
 // write, so a hand-edited entry fails at the point of use.
 func validateAWS(alias string, entry config.Credential) error {
@@ -125,10 +137,6 @@ func awsAllowedHosts(source *config.AWSSource) []string {
 	return source.AllowedHosts
 }
 
-func checkAWSConnection(entry config.Credential, uri string) error {
-	return checkEndpoint(awsAllowedHosts(entry.AWS), uri)
-}
-
 // AWSSource returns the source of an AWS credential, stating the invariant the
 // driver mapping would otherwise assume.
 func (r Resolution) AWSSource() (config.AWSSource, error) {
@@ -141,10 +149,10 @@ func (r Resolution) AWSSource() (config.AWSSource, error) {
 	return *r.Credential.AWS, nil
 }
 
-// awsKeepsSession reports whether an AWS credential is on a source a person
-// logs in to.
+// awsKeepsSession reports whether an entry is an AWS credential on a source a
+// person logs in to.
 func awsKeepsSession(entry config.Credential) bool {
-	if entry.AWS == nil {
+	if entry.ResolvedKind() != config.KindAWS || entry.AWS == nil {
 		return false
 	}
 	h, ok := awsSourceHandlerFor(entry.AWS.Type)

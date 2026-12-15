@@ -14,22 +14,53 @@ type kindHandler struct {
 	// validate rejects a stored entry this kind cannot drive. Nil when any
 	// entry of this kind is usable.
 	validate func(alias string, entry config.Credential) error
-	// checkConnection rejects an endpoint this kind must not be used with.
-	// Nil when the kind places no constraints on where it authenticates.
-	checkConnection func(entry config.Credential, uri string) error
+	// allowedHosts is where an entry of this kind may authenticate. A kind
+	// that declares it is held to the whole endpoint policy (requireTrustedEndpoint);
+	// nil means the kind places no constraints on where it authenticates.
+	allowedHosts func(entry config.Credential) []string
+	// mechanism is the driver mechanism only this kind may drive. A connection
+	// string naming it is refused for every other kind, and for none. Empty
+	// when the kind claims no mechanism of its own.
+	mechanism string
+	// session is how the kind keeps a session a person logs in to. Nil when
+	// the kind never does.
+	session *sessionHooks
+}
+
+// sessionHooks is a kind's answer to the three questions asked of a session
+// without knowing whose it is.
+type sessionHooks struct {
+	// keeps reports whether this entry is one a person logs in to.
+	keeps func(entry config.Credential) bool
+	// require fails unless the resolved credential can authenticate right now.
+	require func(r Resolution) error
+	// describe is the safe-to-display view of the stored session.
+	describe func(alias string, entry config.Credential) SessionInfo
 }
 
 var kinds = map[config.Kind]kindHandler{
 	config.KindSCRAM: {fields: scramFields},
 	config.KindOIDC: {
-		fields:          oidcFields,
-		validate:        validateOIDC,
-		checkConnection: checkOIDCConnection,
+		fields:       oidcFields,
+		validate:     validateOIDC,
+		allowedHosts: func(entry config.Credential) []string { return allowedHostsFor(entry.Flow) },
+		mechanism:    "MONGODB-OIDC",
+		session: &sessionHooks{
+			keeps:    oidcKeepsSession,
+			require:  requireOIDCSession,
+			describe: describeOIDCSession,
+		},
 	},
 	config.KindAWS: {
-		fields:          awsFields,
-		validate:        validateAWS,
-		checkConnection: checkAWSConnection,
+		fields:       awsFields,
+		validate:     validateAWS,
+		allowedHosts: func(entry config.Credential) []string { return awsAllowedHosts(entry.AWS) },
+		mechanism:    "MONGODB-AWS",
+		session: &sessionHooks{
+			keeps:    awsKeepsSession,
+			require:  requireAWSSession,
+			describe: describeAWSSession,
+		},
 	},
 }
 
@@ -60,10 +91,16 @@ func (h kindHandler) validateEntry(alias string, entry config.Credential) error 
 }
 
 func (h kindHandler) checkEndpoint(entry config.Credential, uri string) error {
-	if h.checkConnection == nil {
+	if h.allowedHosts == nil {
 		return nil
 	}
-	return h.checkConnection(entry, uri)
+	return requireTrustedEndpoint(h.allowedHosts(entry), uri)
+}
+
+// sessionHooksFor is the session behaviour of an entry's kind, when it has any.
+func sessionHooksFor(kind config.Kind) (*sessionHooks, bool) {
+	h, ok := handlerFor(kind)
+	return h.session, ok && h.session != nil
 }
 
 // sortedNames lists a string-keyed table's keys in order, for the

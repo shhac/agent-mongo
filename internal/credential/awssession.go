@@ -58,6 +58,12 @@ func (s AWSSession) matches(source config.AWSSource) bool {
 	return s.Profile == source.Profile && slices.Equal(s.AllowedHosts, awsAllowedHosts(&source))
 }
 
+// obtainedFor reports whether the session belongs to this entry as it now
+// stands: still an AWS credential a person logs in to, on the same recipe.
+func (s AWSSession) obtainedFor(entry config.Credential) bool {
+	return awsKeepsSession(entry) && s.matches(*entry.AWS)
+}
+
 func decodeAWSSession(alias, raw string) (AWSSession, error) {
 	if raw == "" {
 		return AWSSession{}, NotLoggedInError(alias)
@@ -255,7 +261,7 @@ func saveAWSSession(alias string, session AWSSession) error {
 	}
 	return config.Update(func(cfg *config.Config) error {
 		entry, ok := cfg.Credentials[alias]
-		if !ok || entry.ResolvedKind() != config.KindAWS || !awsKeepsSession(entry) || !session.matches(*entry.AWS) {
+		if !ok || !session.obtainedFor(entry) {
 			return SessionChangedError(alias)
 		}
 		if err := requireKeychain(alias); err != nil {
@@ -275,11 +281,11 @@ func saveAWSSession(alias string, session AWSSession) error {
 // that is what a query would find.
 func describeAWSSession(alias string, entry config.Credential) SessionInfo {
 	raw, found := lookupField(sessionField, alias, entry)
-	if !found || entry.Session != Sentinel || entry.AWS == nil {
+	if !found || entry.Session != Sentinel {
 		return SessionInfo{}
 	}
 	session, err := decodeAWSSession(alias, raw)
-	if err != nil || !session.matches(*entry.AWS) {
+	if err != nil || !session.obtainedFor(entry) {
 		return SessionInfo{}
 	}
 	return SessionInfo{LoggedIn: true, ExpiresAt: session.ExpiresAt}

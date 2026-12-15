@@ -105,24 +105,20 @@ func (r Resolution) CheckConnection(uri string) error {
 	return h.checkEndpoint(r.Credential, uri)
 }
 
-// mechanismKinds are the mechanisms a connection string may only ask for
-// through a credential of the matching kind.
+// checkMechanism refuses a connection string that names a mechanism belonging
+// to a kind other than the one in hand.
 //
-// Both send the server something another server could use, and the rules about
-// where that may go live on the credential. The driver will happily run either
-// from the URI alone, on the identity the environment holds, so a connection
-// string naming one with no credential — or with a SCRAM one — would otherwise
-// walk straight past the allowlist.
-var mechanismKinds = map[string]config.Kind{
-	"MONGODB-AWS":  config.KindAWS,
-	"MONGODB-OIDC": config.KindOIDC,
-}
-
+// A kind that claims a mechanism sends the server something another server
+// could use, and the rules about where that may go live on the credential. The
+// driver will happily run such a mechanism from the URI alone, on the identity
+// the environment holds, so a connection string naming one with no credential —
+// or with a credential of another kind — would otherwise walk straight past the
+// allowlist.
 func checkMechanism(uri string, kind config.Kind) error {
 	requested := mongouri.ParseAuthMechanismFromURI(uri)
-	for mechanism, required := range mechanismKinds {
-		if strings.EqualFold(requested, mechanism) && kind != required {
-			return MechanismNeedsCredentialError(mechanism, required)
+	for owner, h := range kinds {
+		if h.mechanism != "" && strings.EqualFold(requested, h.mechanism) && kind != owner {
+			return MechanismNeedsCredentialError(h.mechanism, owner)
 		}
 	}
 	return nil

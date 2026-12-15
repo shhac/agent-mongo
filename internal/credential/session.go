@@ -18,6 +18,18 @@ import (
 // sessionAccount is the keychain account holding a credential's session.
 func sessionAccount(alias string) string { return "session:" + alias }
 
+// sessionField is the one field a credential may keep a session in, whatever
+// its kind.
+//
+// Named rather than declared inline because two paths read it: authentication,
+// which fails when it is missing, and the listing, which reports "not logged
+// in" instead. Both go through this declaration so they cannot drift.
+var sessionField = secretField{
+	account: sessionAccount,
+	value:   func(c *config.Credential) *string { return &c.Session },
+	missing: NotLoggedInError,
+}
+
 // Session is what a completed device login leaves behind.
 //
 // Issuer and ClientID are recorded because a refresh needs them and the flow
@@ -80,24 +92,13 @@ func storeSession(alias string, cred config.Credential, session Session) error {
 // error that says what to do. This is checked before connecting so "run
 // credential login" arrives first.
 //
-// It deliberately does not refresh: an expired session may still be renewable,
-// and finding out is the callback's job.
+// What "in a state to authenticate" means is the kind's to say.
 func (r Resolution) RequireSession() error {
-	if !KeepsSession(r.Credential) {
+	hooks, ok := sessionHooksFor(r.Kind)
+	if !ok || !hooks.keeps(r.Credential) {
 		return nil
 	}
-	if r.Kind == config.KindAWS {
-		_, _, err := r.AWSKeys()
-		return err
-	}
-	session, err := decodeSession(r.Alias, r.Credential.Session)
-	if err != nil {
-		return err
-	}
-	if session.AccessToken == "" {
-		return NotLoggedInError(r.Alias)
-	}
-	return nil
+	return hooks.require(r)
 }
 
 // SaveSession stores a completed login against a credential, replacing whatever
@@ -115,13 +116,17 @@ func SaveSession(alias string, session Session) error {
 //
 // Read and written inside one critical section, so a credential re-added or
 // edited concurrently is not reverted to the snapshot this started from.
-func ClearSession(alias string) error {
+func ClearSession(alias string) error { return clearSession(alias, KeepsSession) }
+
+// clearSession is ClearSession with the "does this keep a session" question
+// supplied, so a caller inside one kind can ask its own predicate.
+func clearSession(alias string, keeps func(config.Credential) bool) error {
 	return config.Update(func(cfg *config.Config) error {
 		entry, ok := cfg.Credentials[alias]
 		if !ok {
 			return notFoundError(alias, aliasesOf(cfg.Credentials))
 		}
-		if !KeepsSession(entry) {
+		if !keeps(entry) {
 			return NoSessionToClearError(alias)
 		}
 		account := sessionField.account(alias)
@@ -146,17 +151,11 @@ func ClearSession(alias string) error {
 // session, rendering a row, renewing one — and previously written at several
 // strengths, so logging out an OIDC credential on a platform-identity flow
 // reported success and told the person to log in again, for a credential that
-// can never be logged in. The flows table is the one place that says which
-// flows qualify.
+// can never be logged in. Each kind's entry in the kinds table says which of
+// its credentials qualify.
 func KeepsSession(entry config.Credential) bool {
-	if entry.ResolvedKind() == config.KindAWS {
-		return awsKeepsSession(entry)
-	}
-	if entry.ResolvedKind() != config.KindOIDC || entry.Flow == nil {
-		return false
-	}
-	h, ok := flowHandlerFor(entry.Flow.Type)
-	return ok && h.keepsSession
+	hooks, ok := sessionHooksFor(entry.ResolvedKind())
+	return ok && hooks.keeps(entry)
 }
 
 // SessionInfo is what may safely be shown about a stored session: whether there
@@ -173,26 +172,11 @@ type SessionInfo struct {
 // session, an unreadable one, or a kind that keeps none all read as "not logged
 // in", because this answers a listing rather than an authentication.
 func DescribeSession(alias string, entry config.Credential) SessionInfo {
-	if !KeepsSession(entry) {
+	hooks, ok := sessionHooksFor(entry.ResolvedKind())
+	if !ok || !hooks.keeps(entry) {
 		return SessionInfo{}
 	}
-	if entry.ResolvedKind() == config.KindAWS {
-		return describeAWSSession(alias, entry)
-	}
-
-	raw, found := lookupField(sessionField, alias, entry)
-	if !found {
-		return SessionInfo{}
-	}
-	session, err := decodeSession(alias, raw)
-	if err != nil {
-		return SessionInfo{}
-	}
-	return SessionInfo{
-		LoggedIn:  session.AccessToken != "",
-		ExpiresAt: session.ExpiresAt,
-		Host:      session.Host,
-	}
+	return hooks.describe(alias, entry)
 }
 
 // SessionExpired reports whether a session has run out, for a caller deciding
