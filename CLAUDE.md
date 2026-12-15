@@ -115,7 +115,7 @@ internal/
   string are refused unless the connection's credential is of the matching kind
   (`credential.checkMechanism`), because the driver would otherwise run either
   from the URI alone, past the endpoint policy. The policy itself
-  (`checkEndpoint`) is shared: verified TLS — `tlsInsecure` is refused — and
+  (`requireTrustedEndpoint`) is shared: verified TLS — `tlsInsecure` is refused — and
   every seed host on the allowlist. AWS's default list is Atlas only.
 - **MCP exposure** (`internal/cli/mcp.go`): only read-only leaves are
   reachable. A named principal's pairing binding `connection=<alias>` becomes

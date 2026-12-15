@@ -99,7 +99,7 @@ handshake can relay it live to a real cluster on which that identity is a
 database user.
 
 agent-mongo lets an agent add connections, so the endpoint policy OIDC already
-had applies here too (`checkEndpoint`): TLS, with certificate verification on,
+had applies here too (`requireTrustedEndpoint`): TLS, with certificate verification on,
 and every seed host on the allowlist, checked when a connection is wired up and
 again at connect. The default list is narrower than OIDC's — `*.mongodb.net` and
 `*.mongodbgov.net` — because loopback and MongoDB's development domains have no
