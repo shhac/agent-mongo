@@ -57,6 +57,9 @@ func checkOIDCConnection(entry config.Credential, uri string) error {
 	if !mongouri.IsTLS(uri) {
 		return InsecureConnectionError()
 	}
+	if !mongouri.VerifiesTLS(uri) {
+		return UnverifiedConnectionError()
+	}
 	allowed := allowedHostsFor(entry.Flow)
 	// Every seed, not the first: the driver authenticates to each host it is
 	// given, so one allowed host at the front would carry the token to the rest.

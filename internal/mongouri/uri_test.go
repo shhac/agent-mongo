@@ -317,3 +317,26 @@ func TestIsTLS(t *testing.T) {
 		})
 	}
 }
+
+func TestVerifiesTLS(t *testing.T) {
+	tests := []struct {
+		name string
+		uri  string
+		want bool
+	}{
+		{"srv verifies", "mongodb+srv://c0.abc.mongodb.net/app", true},
+		{"plain with tls=true verifies", "mongodb://host:27017/app?tls=true", true},
+		{"no tls at all", "mongodb://host:27017/app", false},
+		{"tlsInsecure drops verification", "mongodb+srv://c0.abc.mongodb.net/app?tlsInsecure=true", false},
+		{"sslInsecure is the same switch", "mongodb://host:27017/app?tls=true&sslInsecure=true", false},
+		{"case-insensitive", "mongodb+srv://c0.abc.mongodb.net/app?TLSINSECURE=TRUE", false},
+		{"tlsInsecure=false changes nothing", "mongodb+srv://c0.abc.mongodb.net/app?tlsInsecure=false", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := VerifiesTLS(tt.uri); got != tt.want {
+				t.Errorf("VerifiesTLS(%q) = %v, want %v", tt.uri, got, tt.want)
+			}
+		})
+	}
+}

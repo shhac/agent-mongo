@@ -188,5 +188,13 @@ func IsTLS(uri string) bool {
 	return isTrue(uriOption(uri, "tls")) || isTrue(uriOption(uri, "ssl"))
 }
 
+// VerifiesTLS reports whether a connection string will use TLS and check the
+// server's certificate. tlsInsecure (and its ssl alias) keeps the encryption
+// and drops the verification, which leaves the connection open to whoever
+// answers — the case a credential sent over it has to rule out.
+func VerifiesTLS(uri string) bool {
+	return IsTLS(uri) && !isTrue(uriOption(uri, "tlsinsecure")) && !isTrue(uriOption(uri, "sslinsecure"))
+}
+
 func isTrue(v string) bool  { return strings.EqualFold(v, "true") }
 func isFalse(v string) bool { return strings.EqualFold(v, "false") }

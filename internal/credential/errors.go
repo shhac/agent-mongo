@@ -152,6 +152,16 @@ func InsecureConnectionError() error {
 		"Use a mongodb+srv:// URI, or add tls=true to the connection string.")
 }
 
+// UnverifiedConnectionError covers an endpoint whose certificate would not be
+// checked: encrypted, but to whoever answered.
+func UnverifiedConnectionError() error {
+	return out.New(
+		"This credential requires a verified TLS connection: tlsInsecure turns certificate checking off, so the server could be anyone",
+		out.FixableByHuman,
+	).WithCause(ErrInsecureConnection).WithHint(
+		"Remove tlsInsecure (or sslInsecure) from the connection string.")
+}
+
 // HostNotAllowedError covers an endpoint outside the credential's allowlist.
 func HostNotAllowedError(host string, allowed []string) error {
 	return out.New(

@@ -130,6 +130,10 @@ func TestResolutionCheckConnection(t *testing.T) {
 	if err := oidc.CheckConnection("mongodb+srv://c0.abc.mongodb.net/app"); err != nil {
 		t.Errorf("an allowed endpoint was refused: %v", err)
 	}
+	err := oidc.CheckConnection("mongodb+srv://c0.abc.mongodb.net/app?tlsInsecure=true")
+	if !errors.Is(err, ErrInsecureConnection) {
+		t.Errorf("tlsInsecure endpoint: err = %v, want ErrInsecureConnection", err)
+	}
 
 	// SCRAM declares no endpoint policy, so every endpoint passes.
 	scram := Resolution{Alias: "acme", Kind: config.KindSCRAM}
