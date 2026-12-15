@@ -43,14 +43,13 @@ func isAuthError(err error) bool {
 // identity at all as an authentication failure like any other.
 func authHint(err error) string {
 	msg := err.Error()
-	switch {
-	case !strings.Contains(msg, "MONGODB-AWS"):
+	if !strings.Contains(msg, "MONGODB-AWS") {
 		return "Authentication failed. Check the connection's credential: agent-mongo credential list"
-	case strings.Contains(msg, "NoCredentialProviders"):
-		return "No AWS identity was found in this environment. Run on a host that has one, wrap the command (aws-vault exec <profile> -- agent-mongo ...), or use a credential added with --aws --aws-vault <profile>."
-	default:
-		return "The deployment did not accept this AWS identity. Compare the role or user ARN registered as its database user with: aws sts get-caller-identity (an assumed role is registered as arn:aws:iam::<account>:role/<name>)."
 	}
+	if strings.Contains(msg, "NoCredentialProviders") {
+		return "No AWS identity was found in this environment. Run on a host that has one, wrap the command (aws-vault exec <profile> -- agent-mongo ...), or use a credential added with --aws --aws-vault <profile>."
+	}
+	return "The deployment did not accept this AWS identity. Compare the role or user ARN registered as its database user with: aws sts get-caller-identity (an assumed role is registered as arn:aws:iam::<account>:role/<name>)."
 }
 
 // isSelectionError reports that no server could be reached. Asked before

@@ -38,7 +38,7 @@ type addFlags struct {
 }
 
 // addKind is one kind's place on the command line: the flag that selects it
-// (none for SCRAM, the default) and the flags it takes.
+// (none for SCRAM, the default), the flags it takes, and what stores it.
 //
 // --allowed-hosts is listed under both kinds that take one rather than treated
 // as common, so it is still refused for SCRAM.
@@ -46,12 +46,14 @@ type addKind struct {
 	kind     config.Kind
 	selector string
 	flags    []string
+	add      func(cmd *cobra.Command, name string, flags addFlags) error
 }
 
 var addKinds = []addKind{
 	{
 		kind:  config.KindSCRAM,
 		flags: []string{"username", "password", "form"},
+		add:   addSCRAM,
 	},
 	{
 		kind:     config.KindOIDC,
@@ -59,11 +61,13 @@ var addKinds = []addKind{
 		flags: []string{
 			"environment", "token-resource", "client-id", "token-file", "device", "browser", "redirect-uri", "allowed-hosts",
 		},
+		add: addOIDC,
 	},
 	{
 		kind:     config.KindAWS,
 		selector: "aws",
 		flags:    []string{"aws-vault", "duration", "allowed-hosts"},
+		add:      func(_ *cobra.Command, name string, flags addFlags) error { return addAWS(name, flags) },
 	},
 }
 
@@ -79,14 +83,7 @@ func registerAdd(parent *cobra.Command) {
 			if err != nil {
 				return err
 			}
-			switch kind {
-			case config.KindOIDC:
-				return addOIDC(cmd, args[0], flags)
-			case config.KindAWS:
-				return addAWS(args[0], flags)
-			default:
-				return addSCRAM(cmd, args[0], flags)
-			}
+			return kind.add(cmd, args[0], flags)
 		},
 	}
 
@@ -133,15 +130,15 @@ func registerAdd(parent *cobra.Command) {
 // Deriving the kind from the selector and then checking every other flag given
 // against that kind's own list makes both a named error and keeps a new kind
 // to one entry in a table.
-func kindFromFlags(cmd *cobra.Command) (config.Kind, error) {
+func kindFromFlags(cmd *cobra.Command) (addKind, error) {
 	chosen, err := selectedKind(cmd)
 	if err != nil {
-		return "", err
+		return addKind{}, err
 	}
 	if stray := strayFlags(cmd, chosen); len(stray) > 0 {
-		return "", strayFlagError(chosen, stray)
+		return addKind{}, strayFlagError(chosen, stray)
 	}
-	return chosen.kind, nil
+	return chosen, nil
 }
 
 // selectedKind is the kind whose selector was given, or SCRAM when none was.
@@ -166,13 +163,12 @@ func selectedKind(cmd *cobra.Command) (addKind, error) {
 }
 
 // strayFlags lists the kind-specific flags given that the chosen kind does not
-// take.
+// take. A flag two kinds share is named once.
 func strayFlags(cmd *cobra.Command, chosen addKind) []string {
 	var stray []string
 	for _, kind := range addKinds {
-		for _, name := range changedFlags(cmd, kind.flags) {
-			flag := strings.TrimPrefix(name, "--")
-			if !slices.Contains(chosen.flags, flag) && !slices.Contains(stray, name) {
+		for _, name := range kind.flags {
+			if cmd.Flags().Changed(name) && !slices.Contains(chosen.flags, name) && !slices.Contains(stray, name) {
 				stray = append(stray, name)
 			}
 		}
@@ -184,68 +180,55 @@ func strayFlags(cmd *cobra.Command, chosen addKind) []string {
 // Without a selector the fix is to add one; with one, the flags are the
 // mistake.
 func strayFlagError(chosen addKind, stray []string) error {
-	given := strings.Join(stray, ", ")
+	given := strings.Join(dashed(stray), ", ")
 	if chosen.selector != "" {
 		return out.New(
-			fmt.Sprintf("--%s cannot be combined with %s: %s credential does not take them",
-				chosen.selector, given, article(chosen.kind)),
+			fmt.Sprintf("--%s cannot be combined with %s: an %s credential does not take them",
+				chosen.selector, given, kindLabel(chosen)),
 			out.FixableByAgent,
 		).WithHint("Drop " + given + ", or drop --" + chosen.selector + ".")
 	}
+	taking := takers(stray)
 	return out.New(
-		fmt.Sprintf("%s only applies to %s credential", given, kindsTaking(stray)),
+		fmt.Sprintf("%s only applies to an %s credential", given, joinKinds(taking, kindLabel)),
 		out.FixableByAgent,
-	).WithHint("Add " + selectorsTaking(stray) + ", or drop " + given + ".")
+	).WithHint("Add " + joinKinds(taking, selectorFlag) + ", or drop " + given + ".")
 }
 
-// takers is the kinds, other than SCRAM, that accept every one of these flags.
+// takers is the selectable kinds that accept every one of these flags, or all
+// of the selectable kinds when the flags belong to more than one.
 func takers(flags []string) []addKind {
-	var taking []addKind
+	var selectable, taking []addKind
 	for _, kind := range addKinds {
 		if kind.selector == "" {
 			continue
 		}
-		accepts := true
-		for _, name := range flags {
-			accepts = accepts && slices.Contains(kind.flags, strings.TrimPrefix(name, "--"))
-		}
-		if accepts {
+		selectable = append(selectable, kind)
+		if !slices.ContainsFunc(flags, func(name string) bool { return !slices.Contains(kind.flags, name) }) {
 			taking = append(taking, kind)
 		}
+	}
+	if len(taking) == 0 {
+		return selectable
 	}
 	return taking
 }
 
-func article(kind config.Kind) string { return "an " + strings.ToUpper(string(kind)) }
+func kindLabel(kind addKind) string    { return strings.ToUpper(string(kind.kind)) }
+func selectorFlag(kind addKind) string { return "--" + kind.selector }
 
-func kindsTaking(flags []string) string {
-	names := []string{}
-	for _, kind := range takers(flags) {
-		names = append(names, strings.ToUpper(string(kind.kind)))
-	}
-	if len(names) == 0 {
-		return "another kind of"
-	}
-	return "an " + strings.Join(names, " or ")
-}
-
-func selectorsTaking(flags []string) string {
-	names := []string{}
-	for _, kind := range takers(flags) {
-		names = append(names, "--"+kind.selector)
-	}
-	if len(names) == 0 {
-		return "the selector for the kind you mean (--oidc or --aws)"
+func joinKinds(kinds []addKind, render func(addKind) string) string {
+	names := make([]string, 0, len(kinds))
+	for _, kind := range kinds {
+		names = append(names, render(kind))
 	}
 	return strings.Join(names, " or ")
 }
 
-func changedFlags(cmd *cobra.Command, names []string) []string {
-	var given []string
+func dashed(names []string) []string {
+	flags := make([]string, 0, len(names))
 	for _, name := range names {
-		if cmd.Flags().Changed(name) {
-			given = append(given, "--"+name)
-		}
+		flags = append(flags, "--"+name)
 	}
-	return given
+	return flags
 }

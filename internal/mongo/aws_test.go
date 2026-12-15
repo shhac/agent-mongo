@@ -20,12 +20,12 @@ const atlasURI = "mongodb+srv://c0.abc.mongodb.net/app"
 func vaultResolution(t *testing.T, expires time.Time) credential.Resolution {
 	t.Helper()
 	session, err := json.Marshal(credential.AWSSession{
-		AccessKeyID:     "ASIAEXAMPLE",
-		SecretAccessKey: "secret",
-		SessionToken:    "token",
-		ExpiresAt:       expires,
-		Profile:         "prod",
-		AllowedHosts:    credential.DefaultAWSAllowedHosts,
+		AWSKeys: credential.AWSKeys{
+			AccessKeyID: "ASIAEXAMPLE", SecretAccessKey: "secret", SessionToken: "token",
+		},
+		ExpiresAt:    expires,
+		Profile:      "prod",
+		AllowedHosts: credential.DefaultAWSAllowedHosts,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -61,12 +61,18 @@ func loginAWS(cmd *cobra.Command, alias string) error {
 	if err != nil {
 		return err
 	}
-	return output.PrintRaw(map[string]any{
+	return output.PrintRaw(awsLoginReceipt(alias, info))
+}
+
+// awsLoginReceipt is what a completed AWS login reports. Pure, like
+// loginReceipt, so the shape can be asserted without aws-vault or a keychain.
+func awsLoginReceipt(alias string, info credstore.SessionInfo) map[string]any {
+	return map[string]any{
 		"ok":         true,
 		"credential": alias,
 		"storage":    credstore.StorageKeychain,
 		"expiresAt":  shared.FormatExpiry(info.ExpiresAt),
-	})
+	}
 }
 
 // addAWSFields describes an AWS credential's source for `credential list`.

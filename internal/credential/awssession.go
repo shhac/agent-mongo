@@ -26,27 +26,26 @@ import (
 // from pointing them somewhere new is that they stop being usable when the
 // recipe they were obtained for changes.
 type AWSSession struct {
-	AccessKeyID     string    `json:"access_key_id"`
-	SecretAccessKey string    `json:"secret_access_key"`
-	SessionToken    string    `json:"session_token"`
-	ExpiresAt       time.Time `json:"expires_at"`
-	Profile         string    `json:"profile"`
-	AllowedHosts    []string  `json:"allowed_hosts"`
+	AWSKeys
+	ExpiresAt    time.Time `json:"expires_at"`
+	Profile      string    `json:"profile"`
+	AllowedHosts []string  `json:"allowed_hosts"`
 }
 
-// AWSKeys is the signing material the driver needs for one connection.
+// AWSKeys is the signing material the driver needs for one connection. Its
+// fields sit flat in a stored session.
 type AWSKeys struct {
-	AccessKeyID     string
-	SecretAccessKey string
-	SessionToken    string
+	AccessKeyID     string `json:"access_key_id"`
+	SecretAccessKey string `json:"secret_access_key"`
+	SessionToken    string `json:"session_token"`
 }
 
 // awsExpiryLeeway is how long before expiry a session is treated as spent, so
 // keys are not handed to a connection they will run out on mid-handshake.
 const awsExpiryLeeway = time.Minute
 
-func (s AWSSession) complete() bool {
-	return s.AccessKeyID != "" && s.SecretAccessKey != "" && s.SessionToken != ""
+func (k AWSKeys) complete() bool {
+	return k.AccessKeyID != "" && k.SecretAccessKey != "" && k.SessionToken != ""
 }
 
 func (s AWSSession) expired() bool {
@@ -94,11 +93,7 @@ func (r Resolution) AWSKeys() (AWSKeys, bool, error) {
 	if err != nil {
 		return AWSKeys{}, false, err
 	}
-	return AWSKeys{
-		AccessKeyID:     session.AccessKeyID,
-		SecretAccessKey: session.SecretAccessKey,
-		SessionToken:    session.SessionToken,
-	}, true, nil
+	return session.AWSKeys, true, nil
 }
 
 // awsSession is the stored session, refused unless it can be used right now.
@@ -119,22 +114,15 @@ func (r Resolution) awsSession(source config.AWSSource) (AWSSession, error) {
 // awsVaultExport runs aws-vault and returns what it printed. A package variable
 // so a test can stand in for the binary.
 //
-// The argv is fixed: the config supplies a profile name and a duration, both
-// validated, and never a command. stdin and stderr stay attached to the
-// terminal so aws-vault can ask for an MFA code or a keychain password; stdout
-// is the credentials and goes nowhere but the caller.
+// stdin and stderr stay attached to the terminal so aws-vault can ask for an
+// MFA code or a keychain password; stdout is the credentials and goes nowhere
+// but the caller.
 var awsVaultExport = func(ctx context.Context, source config.AWSSource) ([]byte, error) {
 	binary, err := exec.LookPath("aws-vault")
 	if err != nil {
 		return nil, AWSVaultMissingError()
 	}
-	args := []string{"export", "--format=json"}
-	if source.Duration != "" {
-		args = append(args, "--duration="+source.Duration)
-	}
-	args = append(args, "--", source.Profile)
-
-	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd := exec.CommandContext(ctx, binary, awsVaultArgs(source)...)
 	cmd.Stdin = os.Stdin
 	cmd.Stderr = os.Stderr
 	output, err := cmd.Output()
@@ -142,6 +130,17 @@ var awsVaultExport = func(ctx context.Context, source config.AWSSource) ([]byte,
 		return nil, AWSVaultFailedError(source.Profile, exitCode(err))
 	}
 	return output, nil
+}
+
+// awsVaultArgs is the whole command line. It is fixed: the config supplies a
+// profile name and a duration, both validated, and never a command, and the
+// profile sits after "--" so nothing in it can be taken for a flag.
+func awsVaultArgs(source config.AWSSource) []string {
+	args := []string{"export", "--format=json"}
+	if source.Duration != "" {
+		args = append(args, "--duration="+source.Duration)
+	}
+	return append(args, "--", source.Profile)
 }
 
 func exitCode(err error) int {
@@ -181,12 +180,14 @@ func parseAWSVaultExport(source config.AWSSource, raw []byte) (AWSSession, error
 		return AWSSession{}, AWSVaultOutputError(source.Profile, "its expiry could not be read")
 	}
 	session := AWSSession{
-		AccessKeyID:     doc.AccessKeyID,
-		SecretAccessKey: doc.SecretAccessKey,
-		SessionToken:    doc.SessionToken,
-		ExpiresAt:       expiresAt,
-		Profile:         source.Profile,
-		AllowedHosts:    awsAllowedHosts(&source),
+		AWSKeys: AWSKeys{
+			AccessKeyID:     doc.AccessKeyID,
+			SecretAccessKey: doc.SecretAccessKey,
+			SessionToken:    doc.SessionToken,
+		},
+		ExpiresAt:    expiresAt,
+		Profile:      source.Profile,
+		AllowedHosts: awsAllowedHosts(&source),
 	}
 	if !session.complete() {
 		return AWSSession{}, AWSVaultOutputError(source.Profile, "it was missing an access key")
