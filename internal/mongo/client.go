@@ -99,6 +99,9 @@ func clientOptions(
 	}
 
 	if conn.Credential == "" {
+		if err := credential.CheckUncredentialedConnection(conn.ConnectionString); err != nil {
+			return nil, err
+		}
 		return clientOpts, nil
 	}
 	res, err := credential.Resolve(conn.Credential)

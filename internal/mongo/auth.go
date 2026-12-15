@@ -23,6 +23,12 @@ func applyAuth(
 			return nil, err
 		}
 		return clientOpts.SetAuth(cred), nil
+	case config.KindAWS:
+		cred, err := awsCredential(res)
+		if err != nil {
+			return nil, err
+		}
+		return clientOpts.SetAuth(cred), nil
 	default:
 		return nil, credential.UnsupportedKindError(res.Alias, res.Kind)
 	}

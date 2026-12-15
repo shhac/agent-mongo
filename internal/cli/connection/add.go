@@ -55,6 +55,10 @@ func resolveCredential(alias, connectionString, credentialAlias string) (credent
 		if err := credential.CheckConnection(credentialAlias, connectionString); err != nil {
 			return credentialResolution{}, err
 		}
+	default:
+		if err := credential.CheckUncredentialedConnection(connectionString); err != nil {
+			return credentialResolution{}, err
+		}
 	}
 	return credentialResolution{ConnectionString: connectionString, Alias: credentialAlias}, nil
 }
