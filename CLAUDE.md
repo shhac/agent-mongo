@@ -76,7 +76,13 @@ internal/
   `username:<alias>` / `password:<alias>` / `session:<alias>`).
 - **Credential kinds**: a credential declares a `kind` (absent reads as
   `scram`). One entry in `internal/credential`'s `kinds` table registers a kind:
-  the fields it keeps in the keychain, its validation, and any endpoint policy.
+  the fields it keeps in the keychain, its validation, the hosts it may
+  authenticate to (`allowedHosts`), the driver mechanism only it may drive, and
+  its session hooks (`keeps` / `require` / `describe`). `KeepsSession`,
+  `RequireSession` and `DescribeSession` are lookups in that table. Code reached
+  from a table entry must call the kind's own predicate (`oidcKeepsSession`,
+  `awsKeepsSession`) rather than the generic one, or it is an initialization
+  cycle.
   Storage, resolution, migration, removal cleanup and the storage-type report
   are all generic over the declared fields, so a kind holding no secret gets
   them for free. `SupportedKinds` derives from the table so it cannot advertise

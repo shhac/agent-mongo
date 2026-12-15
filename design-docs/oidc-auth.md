@@ -42,7 +42,8 @@ a MongoDB auth mechanism:
 | `kind` | Mechanism | Stored material |
 | --- | --- | --- |
 | `scram` | `SCRAM-SHA-256` | username + password |
-| `oidc` | `MONGODB-OIDC` | a flow recipe, and for `device` a session |
+| `oidc` | `MONGODB-OIDC` | a flow recipe, and for `device` and `browser` a session |
+| `aws` | `MONGODB-AWS` | a source recipe, and for `aws-vault` a session (see `aws-iam-auth.md`) |
 
 A missing `kind` reads as `scram`. `x509` and `gssapi` slot into the same table
 later without renaming anything, because these are the names the driver accepts
@@ -458,7 +459,9 @@ supplies both at login.
 **Shared with `device`.** The session record, keychain storage, refresh, host
 binding, the refusal of `--allowed-hosts`, `logout`, and the listing are one
 implementation: the flows table marks both `keepsSession`, and `KeepsSession`
-is the single predicate every caller asks.
+is the single predicate every caller asks. (Since the `aws` kind, `KeepsSession`
+asks the kind's own entry in the kinds table; for OIDC that is
+`oidcKeepsSession`, which still reads the flows table.)
 
 **Security.** The listener binds loopback only; only a redirect carrying the
 login's state can end the wait (a forged `?error=` from another local process
@@ -486,6 +489,36 @@ rather than moving a secret into `config.json`.
 **Not done.** Pasting the redirect URL back for a browser on another machine
 (`oauthclient.CodeFromRedirectURL` supports it; the CLI does not offer it yet).
 For a headless host the device flow remains the answer where the IdP has one.
+
+## What the aws kind changed here
+
+Adding `aws` (`aws-iam-auth.md`) tightened or restructured several things this
+document describes. They apply to OIDC as much as to AWS.
+
+- **Verified TLS, not just TLS.** The endpoint policy asked only whether TLS was
+  on. `tlsInsecure` (and `sslInsecure`) keep the encryption and drop the
+  certificate check, so a token could still reach whoever answered. Both are now
+  refused (`mongouri.VerifiesTLS`).
+- **A mechanism needs its kind.** A connection string naming `MONGODB-OIDC` with
+  no credential, or with one of another kind, used to run on the driver's own
+  handling of the URI and skip the allowlist entirely — the gap described under
+  Security, reachable without a credential at all. It is now refused at
+  `connection add`/`update` and at connect (`credential.checkMechanism`).
+- **The policy is shared and table-driven.** `checkOIDCConnection` is gone. A
+  kind declares `allowedHosts` in the kinds table and
+  `requireTrustedEndpoint` (`internal/credential/endpoint.go`) applies the same
+  rules to every kind that does. Session behaviour (`keeps`, `require`,
+  `describe`) and the mechanism a kind owns are fields of the same entry.
+- **Logout checks its work.** `ClearSession` used to discard the keychain
+  delete's result and report success. It now confirms the entry is gone and
+  fails otherwise.
+- **Re-adding a credential drops its old session.** `credential add` over an
+  existing alias left the previous session in the keychain, unreferenced but
+  recoverable by a hand-edited sentinel. The stale entry is now deleted.
+- **Secrets no longer cross a command line on macOS.** `lib-agent-keyring`
+  v0.2.1 writes through `security -i` on stdin; v0.2.0 passed the secret — a
+  session, here — as an argument to `security add-generic-password`, visible in
+  the process list while it ran.
 
 ## Non-goals
 

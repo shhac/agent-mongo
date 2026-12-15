@@ -281,8 +281,11 @@ inherits exactly the database roles that person's IdP groups map to, and Atlas
 audit logs name a real human instead of a shared service account.
 
 **Where a token may be sent.** An OIDC credential refuses a plaintext
-connection, and only sends a token when every host in the seed list is on its allowlist — by default
-MongoDB-owned domains and loopback. The driver applies its own list to the
+connection or one with certificate verification turned off (`tlsInsecure`), and
+only sends a token when every host in the seed list is on its allowlist — by default
+MongoDB-owned domains and loopback. A connection string that names
+`MONGODB-OIDC` without an `oidc` credential attached is refused, so the
+mechanism cannot be used around that policy. The driver applies its own list to the
 interactive flow alone, so without this a workload flow would hand a live
 platform token to whatever host the connection string named, and agent-mongo
 lets an agent add connections. `--allowed-hosts` widens it for a self-hosted
@@ -344,7 +347,7 @@ session records the profile and list it was obtained under and is dropped when
 either changes. For the same reason a connection string that names
 `MONGODB-AWS` (or `MONGODB-OIDC`) without a credential of that kind is refused.
 
-Credentials are stored in the OS secret store when available (macOS Keychain, Linux Secret Service, Windows Credential Manager) and fall back to plaintext config otherwise. `credential list` shows the `storage` source (`keychain` or `config`) per credential. Set `AGENT_MONGO_NO_KEYCHAIN=1` to force plaintext config storage. Plaintext credentials (from older versions or keychain-less hosts) are upgraded to the keychain automatically the first time they are used on a host with a usable keychain.
+Credentials are stored in the OS secret store when available (macOS Keychain, Linux Secret Service, Windows Credential Manager) and fall back to plaintext config otherwise. `credential list` shows the `storage` source (`keychain` or `config`) per credential. Set `AGENT_MONGO_NO_KEYCHAIN=1` to force plaintext config storage. Plaintext credentials (from older versions or keychain-less hosts) are upgraded to the keychain automatically the first time they are used on a host with a usable keychain. The exception is an AWS session, which is kept in the keychain or not at all.
 
 ### Secure credential entry — never paste a secret into `--password`
 

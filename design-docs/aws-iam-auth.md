@@ -20,8 +20,16 @@ agent-mongo collection list -c prod
 
 ## Shape
 
-A third entry in the `kinds` table. Like OIDC's flows, it has a table one level
-down — `awsSources` — saying how the signing keys are obtained.
+A third entry in the `kinds` table, which is the whole of how it plugs in: the
+entry declares the keychain field (the session), `validateAWS`, the allowlist
+(`awsAllowedHosts`), the mechanism it owns (`MONGODB-AWS`), and its session
+hooks (`awsKeepsSession`, `requireAWSSession`, `describeAWSSession`). Nothing
+outside `internal/credential/aws.go` and `awssession.go` branches on the kind
+except the driver mapping (`internal/mongo/aws.go`) and the two CLI entry points
+that differ by nature (`credential add`, `credential login`).
+
+Like OIDC's flows, it has a table one level down — `awsSources` — saying how the
+signing keys are obtained.
 
 | Source | Keys come from | Stores |
 | --- | --- | --- |
@@ -35,9 +43,11 @@ in-process, which does nothing for a CLI that exits after every command. An
 SDK-backed source remains possible as one more table entry.
 
 A generic "run this command" source was rejected: it would put arbitrary command
-execution into a config file an agent can write. The argv here is fixed; config
-supplies a profile name and a duration, both validated so neither can be read as
-a flag.
+execution into a config file an agent can write. The argv here is fixed
+(`awsVaultArgs`); config supplies a profile name and a duration, both validated,
+and the profile is passed after `--` so it cannot be read as a flag. The AWS
+profile itself remains trusted configuration: aws-vault will run a
+`credential_process` a profile names.
 
 ## A session, and no renewal
 
@@ -78,7 +88,9 @@ the role, not something scoped to MongoDB. `storeCredential` falls back to
 plaintext in `config.json` when a keychain write fails, so the session is not
 written through it: `saveAWSSession` writes the keychain itself and refuses when
 there is none, and `validateAWS` refuses a session found in `config.json` on
-every read.
+every read. The write itself goes through `lib-agent-keyring` v0.2.1, which
+hands the secret to macOS `security` on stdin; earlier versions put it on the
+command line.
 
 **A session belongs to the recipe it was obtained under.** It records the
 profile and the effective allowlist, and `AWSSession.matches` refuses it when
@@ -131,6 +143,19 @@ the first connection are not re-checked.
 
 `credential logout` erases agent-mongo's copy. It does not revoke the keys, which
 stay valid until they expire, and does not touch aws-vault's own cache.
+
+## Verification status
+
+Unit tests cover source validation, the endpoint policy, the mechanism guard,
+parsing and refusing aws-vault output, expiry and recipe binding, keychain-only
+storage, the driver mapping (including failing closed with an ambient identity
+present), and the exec seam against a stand-in binary. A stand-in `aws-vault`
+with the real macOS keychain exercised login, listing, logout and removal.
+
+Not yet done: a login against a real aws-vault profile, and the handshake
+against an Atlas cluster with an IAM database user. The exact document
+`aws-vault export --format=json` prints is taken from its documented
+`credential_process` shape, not from a captured run.
 
 ## Not done
 

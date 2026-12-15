@@ -79,7 +79,9 @@ help.
 | `session ... has expired and cannot be renewed` | refresh token dead or revoked | log in again |
 | `was obtained for X and will not be sent to Y` | the session is bound to another deployment | point at X, or log in again for Y |
 | `requires TLS` | plaintext connection | use `mongodb+srv://` or add `tls=true` |
+| `requires a verified TLS connection` | the connection string sets `tlsInsecure` | remove it |
 | `is not in this credential's allowed hosts` | the host is not one this credential may talk to | point at an allowed host, or widen deliberately |
+| `asks for MONGODB-OIDC, which is only used through a credential` (`agent`) | the connection string names the mechanism but has no oidc credential | add one, attach it with `--credential`, drop `authMechanism` from the URI |
 
 `Could not renew the session` is `fixable_by: retry` instead — the provider was
 unreachable, not the session dead.
