@@ -54,13 +54,18 @@ func allowedHostsFor(flow *config.Flow) []string {
 // checkOIDCConnection refuses to let a token be sent somewhere it should not
 // go: over a plaintext connection, or to a host outside the allowlist.
 func checkOIDCConnection(entry config.Credential, uri string) error {
+	return checkEndpoint(allowedHostsFor(entry.Flow), uri)
+}
+
+// checkEndpoint is the endpoint policy every kind that sends the server
+// something worth stealing shares: verified TLS, and every seed on the list.
+func checkEndpoint(allowed []string, uri string) error {
 	if !mongouri.IsTLS(uri) {
 		return InsecureConnectionError()
 	}
 	if !mongouri.VerifiesTLS(uri) {
 		return UnverifiedConnectionError()
 	}
-	allowed := allowedHostsFor(entry.Flow)
 	// Every seed, not the first: the driver authenticates to each host it is
 	// given, so one allowed host at the front would carry the token to the rest.
 	hosts := mongouri.ParseHostsFromURI(uri)

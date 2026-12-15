@@ -26,6 +26,11 @@ var kinds = map[config.Kind]kindHandler{
 		validate:        validateOIDC,
 		checkConnection: checkOIDCConnection,
 	},
+	config.KindAWS: {
+		fields:          awsFields,
+		validate:        validateAWS,
+		checkConnection: checkAWSConnection,
+	},
 }
 
 func handlerFor(kind config.Kind) (kindHandler, bool) {

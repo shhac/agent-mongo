@@ -8,7 +8,36 @@ type Kind string
 const (
 	KindSCRAM Kind = "scram"
 	KindOIDC  Kind = "oidc"
+	KindAWS   Kind = "aws"
 )
+
+// AWSSourceType names where an AWS credential's signing keys come from.
+type AWSSourceType string
+
+const (
+	// AWSSourceEnvironment: the driver reads whatever identity this process
+	// already has — AWS_* variables, a web identity token file, the ECS or EC2
+	// metadata endpoint. Nothing is stored.
+	AWSSourceEnvironment AWSSourceType = "environment"
+	// AWSSourceVault: a person logs in through aws-vault, and agent-mongo keeps
+	// the temporary credentials it exported until they expire.
+	AWSSourceVault AWSSourceType = "aws-vault"
+)
+
+// AWSSource is the whole of an AWS credential's configuration: how the signing
+// keys for MONGODB-AWS are obtained. It never holds the keys themselves.
+type AWSSource struct {
+	Type AWSSourceType `json:"type"`
+	// Profile is the aws-vault profile to export, for AWSSourceVault.
+	Profile string `json:"profile,omitempty"`
+	// Duration is the session length asked of aws-vault, as a Go duration
+	// ("1h", "8h"). Empty leaves aws-vault's own default. The role's maximum
+	// session length still caps it.
+	Duration string `json:"duration,omitempty"`
+	// AllowedHosts limits the hosts this credential may authenticate to.
+	// Empty means the built-in default; see credential.DefaultAWSAllowedHosts.
+	AllowedHosts []string `json:"allowed_hosts,omitempty"`
+}
 
 // FlowType names how an OIDC credential obtains a session.
 type FlowType string
@@ -73,9 +102,12 @@ type Credential struct {
 	Username string `json:"username,omitempty"`
 	Password string `json:"password,omitempty"`
 	Flow     *Flow  `json:"flow,omitempty"`
-	// Session is the stored device- or browser-flow session, as JSON. Holds the keychain
-	// sentinel whenever a keychain is available, which is the normal case: it
-	// is the one piece of OIDC material agent-mongo keeps.
+	// AWS says where an aws credential's signing keys come from.
+	AWS *AWSSource `json:"aws,omitempty"`
+	// Session is the stored session, as JSON: an OIDC device- or browser-flow
+	// session, or the temporary keys of an aws-vault login. Holds the keychain
+	// sentinel whenever a keychain is available, which is the normal case; an
+	// AWS session is kept nowhere else.
 	Session string `json:"session,omitempty"`
 }
 

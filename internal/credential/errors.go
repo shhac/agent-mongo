@@ -46,6 +46,15 @@ var (
 	ErrSessionChanged = errors.New("session changed during refresh")
 	// ErrRefreshFailed: renewal failed for a reason a retry might fix.
 	ErrRefreshFailed = errors.New("session refresh failed")
+	// ErrInvalidAWSSource: an AWS credential's source is missing or unusable.
+	ErrInvalidAWSSource = errors.New("invalid aws credential source")
+	// ErrKeychainRequired: this secret is kept in the OS keychain or nowhere.
+	ErrKeychainRequired = errors.New("keychain required")
+	// ErrAWSVault: aws-vault could not be run, or did not produce credentials.
+	ErrAWSVault = errors.New("aws-vault did not produce credentials")
+	// ErrMechanismNeedsCredential: the connection string asks for a mechanism
+	// that only a credential of the matching kind may drive.
+	ErrMechanismNeedsCredential = errors.New("mechanism needs a matching credential")
 )
 
 // The family error contract puts the next command in `hint`, not in the
@@ -146,7 +155,7 @@ func MissingTokenResourceError(alias, environment string) error {
 // cleartext.
 func InsecureConnectionError() error {
 	return out.New(
-		"OIDC authentication requires TLS: a bearer token on a plaintext connection is a credential on the wire",
+		"This credential requires TLS: what it sends the server is a credential on the wire over a plaintext connection",
 		out.FixableByHuman,
 	).WithCause(ErrInsecureConnection).WithHint(
 		"Use a mongodb+srv:// URI, or add tls=true to the connection string.")
@@ -169,7 +178,7 @@ func HostNotAllowedError(host string, allowed []string) error {
 			host, config.JoinOrNone(allowed)),
 		out.FixableByHuman,
 	).WithCause(ErrHostNotAllowed).WithHint(
-		"Point the connection at an allowed host, or widen the credential deliberately: agent-mongo credential add <alias> --oidc --allowed-hosts <pattern>,<pattern>")
+		"Point the connection at an allowed host, or widen the credential deliberately: re-add it with --allowed-hosts <pattern>,<pattern>")
 }
 
 // MissingTokenPathError covers a file flow with no path to read.
@@ -322,7 +331,7 @@ func NoSessionToClearError(alias string) error {
 		fmt.Sprintf("Credential %q keeps no session, so there is nothing to log out of", alias),
 		out.FixableByAgent,
 	).WithCause(ErrNotLoggedIn).WithHint(
-		"Only an oidc credential on the device or browser flow holds a session. See: agent-mongo credential list")
+		"Only an oidc credential on the device or browser flow, or an aws credential on the aws-vault source, holds a session. See: agent-mongo credential list")
 }
 
 // NoSessionToLogInError refuses a login for a credential no person logs in to:
@@ -330,10 +339,10 @@ func NoSessionToClearError(alias string) error {
 // could store.
 func NoSessionToLogInError(alias string) error {
 	return out.New(
-		fmt.Sprintf("Credential %q does not take a login: its flow obtains tokens without a person", alias),
+		fmt.Sprintf("Credential %q does not take a login: it authenticates without a person", alias),
 		out.FixableByAgent,
 	).WithCause(ErrInvalidFlow).WithHint(
-		"Only an oidc credential on the device or browser flow is logged in to. See: agent-mongo credential list")
+		"Only an oidc credential on the device or browser flow, or an aws credential on the aws-vault source, is logged in to. See: agent-mongo credential list")
 }
 
 // InvalidRedirectURIError covers a browser-flow redirect URI this process
@@ -380,4 +389,140 @@ func SessionChangedError(alias string) error {
 		fmt.Sprintf("The session for credential %q changed while it was being renewed", alias),
 		out.FixableByRetry,
 	).WithCause(ErrSessionChanged).WithHint("Retry the command.")
+}
+
+// MissingAWSSourceError covers an AWS credential with no source at all.
+func MissingAWSSourceError(alias string) error {
+	return out.New(
+		fmt.Sprintf("Credential %q has no source: an aws credential needs to say where its keys come from", alias),
+		out.FixableByHuman,
+	).WithCause(ErrInvalidAWSSource).WithHint(
+		"Re-add it: agent-mongo credential add " + alias + " --aws --aws-vault <profile>")
+}
+
+// UnsupportedAWSSourceError names a source this build does not implement.
+func UnsupportedAWSSourceError(alias string, sourceType config.AWSSourceType) error {
+	return out.New(
+		fmt.Sprintf("Credential %q has unsupported aws source %q. Supported: %s",
+			alias, sourceType, config.JoinOrNone(SupportedAWSSources())),
+		out.FixableByHuman,
+	).WithCause(ErrInvalidAWSSource).WithHint(
+		"Upgrade agent-mongo to a build that implements this source, or re-add the credential with a supported one.")
+}
+
+// AWSSourceOptionError covers an option the chosen source has no use for.
+func AWSSourceOptionError(alias, problem string) error {
+	return out.New(
+		fmt.Sprintf("Credential %q is misconfigured: %s", alias, problem),
+		out.FixableByAgent,
+	).WithCause(ErrInvalidAWSSource).WithHint(
+		"Re-add it with either --aws alone, or --aws --aws-vault <profile>.")
+}
+
+// InvalidAWSProfileError covers a profile name that is empty or could be read
+// as something other than a name.
+func InvalidAWSProfileError(alias, profile string) error {
+	return out.New(
+		fmt.Sprintf("Credential %q names an unusable aws-vault profile %q", alias, profile),
+		out.FixableByAgent,
+	).WithCause(ErrInvalidAWSSource).WithHint(
+		"Use the profile name as `aws-vault list` shows it: letters, digits and _ . @ + = : / - only, not starting with a dash.")
+}
+
+// InvalidAWSDurationError covers a session length STS would refuse.
+func InvalidAWSDurationError(alias, duration string) error {
+	return out.New(
+		fmt.Sprintf("Credential %q asks for an unusable session duration %q", alias, duration),
+		out.FixableByAgent,
+	).WithCause(ErrInvalidAWSSource).WithHint(
+		"Use a duration between 15m and 12h, such as 1h or 8h.")
+}
+
+// PlaintextAWSSessionError refuses an AWS session found outside the keychain.
+func PlaintextAWSSessionError(alias string) error {
+	return out.New(
+		fmt.Sprintf("Credential %q holds an AWS session in config.json, and one is only ever used from the OS keychain", alias),
+		out.FixableByHuman,
+	).WithCause(ErrKeychainRequired).WithHint(
+		"Remove the session value from config.json, then log in: agent-mongo credential login " + alias)
+}
+
+// KeychainRequiredError covers a host with no usable OS keychain, for a secret
+// that is not allowed to fall back to config.json.
+func KeychainRequiredError(alias string) error {
+	return out.New(
+		fmt.Sprintf("Credential %q needs the OS keychain: temporary AWS credentials are not written to config.json", alias),
+		out.FixableByHuman,
+	).WithCause(ErrKeychainRequired).WithHint(
+		"Run on a host with a keychain (and without AGENT_MONGO_NO_KEYCHAIN). Where there is none, wrap the command instead: aws-vault exec <profile> -- agent-mongo ..., with a credential added by --aws alone.")
+}
+
+// SessionRecipeChangedError covers a session obtained before the credential was
+// edited: the keys were issued for a different profile or a different set of
+// hosts, and are not carried over.
+func SessionRecipeChangedError(alias string) error {
+	return out.New(
+		fmt.Sprintf("Credential %q was changed after its last login, so that session is no longer used", alias),
+		out.FixableByHuman,
+	).WithCause(ErrNotLoggedIn).WithHint(
+		"Log in again: agent-mongo credential login " + alias)
+}
+
+// SessionNotClearedError covers a logout that could not erase the session.
+func SessionNotClearedError(alias string) error {
+	return out.New(
+		fmt.Sprintf("The session for credential %q could not be removed from the OS keychain", alias),
+		out.FixableByHuman,
+	).WithCause(ErrKeychainLocked).WithHint(
+		"Unlock the keychain and run the logout again. Until then the session is still stored.")
+}
+
+// AWSVaultMissingError covers a host without aws-vault.
+func AWSVaultMissingError() error {
+	return out.New(
+		"aws-vault is not installed, and this credential logs in through it",
+		out.FixableByHuman,
+	).WithCause(ErrAWSVault).WithHint(
+		"Install it (brew install aws-vault) and add the profile, then log in again.")
+}
+
+// AWSVaultFailedError covers aws-vault exiting without credentials. Its own
+// message went to the terminal as it ran; nothing it printed is repeated here.
+func AWSVaultFailedError(profile string, exitCode int) error {
+	return out.New(
+		fmt.Sprintf("aws-vault could not export credentials for profile %q (exit %d)", profile, exitCode),
+		out.FixableByHuman,
+	).WithCause(ErrAWSVault).WithHint(
+		"Its own message is above. Check that it works by itself: aws-vault exec " + profile + " -- aws sts get-caller-identity")
+}
+
+// AWSVaultOutputError covers output that is not usable temporary credentials.
+// It says what was wrong and never what the output was.
+func AWSVaultOutputError(profile, problem string) error {
+	return out.New(
+		fmt.Sprintf("aws-vault's output for profile %q could not be used: %s", profile, problem),
+		out.FixableByHuman,
+	).WithCause(ErrAWSVault).WithHint(
+		"Check the profile yields temporary credentials: aws-vault exec " + profile + " -- aws sts get-caller-identity")
+}
+
+// NestedAWSVaultError covers a login started from inside an aws-vault subshell,
+// where aws-vault refuses to run again.
+func NestedAWSVaultError(alias string) error {
+	return out.New(
+		"This shell is already inside an aws-vault session, and aws-vault will not start another from it",
+		out.FixableByHuman,
+	).WithCause(ErrAWSVault).WithHint(
+		"Run the login from a shell outside aws-vault: agent-mongo credential login " + alias)
+}
+
+// MechanismNeedsCredentialError covers a connection string that names a
+// mechanism whose endpoint rules live on a credential kind, used without one.
+func MechanismNeedsCredentialError(mechanism string, kind config.Kind) error {
+	return out.New(
+		fmt.Sprintf("This connection string asks for %s, which is only used through a credential of kind %q", mechanism, kind),
+		out.FixableByAgent,
+	).WithCause(ErrMechanismNeedsCredential).WithHint(fmt.Sprintf(
+		"Add one (agent-mongo credential add <name> --%s ...), attach it with --credential <name>, and drop authMechanism from the connection string. See: agent-mongo credential usage",
+		kind))
 }

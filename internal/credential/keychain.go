@@ -149,7 +149,11 @@ func writeFieldsToKeychain(
 		if value == "" {
 			// A field this credential does not use: an OIDC credential on a
 			// platform-identity flow holds no session. Nothing to store, and
-			// stamping a sentinel over it would invent one.
+			// stamping a sentinel over it would invent one. Whatever an
+			// earlier entry under this alias left there goes, though: a
+			// re-added credential must not keep its predecessor's session
+			// within reach of a hand-edited sentinel.
+			_ = keychain.Delete(field.account(alias))
 			continue
 		}
 		if err := keychain.Set(field.account(alias), value); err != nil {

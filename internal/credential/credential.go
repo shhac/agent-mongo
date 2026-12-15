@@ -25,6 +25,7 @@ import (
 	out "github.com/shhac/lib-agent-output"
 
 	"github.com/shhac/agent-mongo/internal/config"
+	"github.com/shhac/agent-mongo/internal/mongouri"
 )
 
 const (
@@ -98,8 +99,39 @@ func (r Resolution) CheckConnection(uri string) error {
 	if err != nil {
 		return err
 	}
+	if err := checkMechanism(uri, r.Kind); err != nil {
+		return err
+	}
 	return h.checkEndpoint(r.Credential, uri)
 }
+
+// mechanismKinds are the mechanisms a connection string may only ask for
+// through a credential of the matching kind.
+//
+// Both send the server something another server could use, and the rules about
+// where that may go live on the credential. The driver will happily run either
+// from the URI alone, on the identity the environment holds, so a connection
+// string naming one with no credential — or with a SCRAM one — would otherwise
+// walk straight past the allowlist.
+var mechanismKinds = map[string]config.Kind{
+	"MONGODB-AWS":  config.KindAWS,
+	"MONGODB-OIDC": config.KindOIDC,
+}
+
+func checkMechanism(uri string, kind config.Kind) error {
+	requested := mongouri.ParseAuthMechanismFromURI(uri)
+	for mechanism, required := range mechanismKinds {
+		if strings.EqualFold(requested, mechanism) && kind != required {
+			return MechanismNeedsCredentialError(mechanism, required)
+		}
+	}
+	return nil
+}
+
+// CheckUncredentialedConnection is CheckConnection for a connection with no
+// credential attached: it has no kind, so it may not name a mechanism that
+// needs one.
+func CheckUncredentialedConnection(uri string) error { return checkMechanism(uri, "") }
 
 // Resolve turns an alias into usable auth material, or returns a
 // self-correcting error naming the fix. This is the authenticate path, and the

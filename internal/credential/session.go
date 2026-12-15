@@ -86,6 +86,10 @@ func (r Resolution) RequireSession() error {
 	if !KeepsSession(r.Credential) {
 		return nil
 	}
+	if r.Kind == config.KindAWS {
+		_, _, err := r.AWSKeys()
+		return err
+	}
 	session, err := decodeSession(r.Alias, r.Credential.Session)
 	if err != nil {
 		return err
@@ -120,7 +124,14 @@ func ClearSession(alias string) error {
 		if !KeepsSession(entry) {
 			return NoSessionToClearError(alias)
 		}
-		_ = keychain.Delete(sessionField.account(alias))
+		account := sessionField.account(alias)
+		_ = keychain.Delete(account)
+		// Asked rather than trusted from Delete's result, which also fails for
+		// an entry that was never there. A logout that reports success while
+		// the session is still in the keychain is the one outcome to rule out.
+		if _, remains := keychain.Get(account); remains {
+			return SessionNotClearedError(alias)
+		}
 		*sessionField.value(&entry) = ""
 		cfg.SetCredential(alias, entry)
 		return nil
@@ -128,7 +139,8 @@ func ClearSession(alias string) error {
 }
 
 // KeepsSession reports whether a credential keeps a session: an OIDC
-// credential on a flow a person logs in to.
+// credential on a flow a person logs in to, or an AWS one on a source a person
+// logs in to.
 //
 // Asked wherever a session matters — logging in and out, describing a
 // session, rendering a row, renewing one — and previously written at several
@@ -137,6 +149,9 @@ func ClearSession(alias string) error {
 // can never be logged in. The flows table is the one place that says which
 // flows qualify.
 func KeepsSession(entry config.Credential) bool {
+	if entry.ResolvedKind() == config.KindAWS {
+		return awsKeepsSession(entry)
+	}
 	if entry.ResolvedKind() != config.KindOIDC || entry.Flow == nil {
 		return false
 	}
@@ -160,6 +175,9 @@ type SessionInfo struct {
 func DescribeSession(alias string, entry config.Credential) SessionInfo {
 	if !KeepsSession(entry) {
 		return SessionInfo{}
+	}
+	if entry.ResolvedKind() == config.KindAWS {
+		return describeAWSSession(alias, entry)
 	}
 
 	raw, found := lookupField(sessionField, alias, entry)
