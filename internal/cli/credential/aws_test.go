@@ -3,8 +3,10 @@ package credential
 import (
 	"errors"
 	"io"
+	"maps"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -181,5 +183,17 @@ func TestLogoutRefusesAnAWSCredentialWithNoSession(t *testing.T) {
 	}
 	if err := runCredential(t, "logout", "ambient"); err == nil {
 		t.Fatal("logging out a credential that keeps no session succeeded")
+	}
+}
+
+func TestAWSLoginReceipt(t *testing.T) {
+	expires := time.Date(2026, 9, 2, 13, 0, 0, 0, time.UTC)
+	receipt := awsLoginReceipt("corp", credstore.SessionInfo{LoggedIn: true, ExpiresAt: expires})
+
+	want := map[string]any{
+		"ok": true, "credential": "corp", "storage": "keychain", "expiresAt": shared.FormatExpiry(expires),
+	}
+	if !maps.Equal(receipt, want) {
+		t.Errorf("receipt = %v, want exactly %v", receipt, want)
 	}
 }

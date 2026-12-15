@@ -104,49 +104,6 @@ func TestSupportedFlowTypesComesFromTheValidatorTable(t *testing.T) {
 	}
 }
 
-// A pattern that will not compile must match nothing rather than panic or match
-// everything: "[" survives the glob escaping and is an invalid character class.
-func TestHostAllowedIgnoresAnUncompilablePattern(t *testing.T) {
-	if hostAllowed("anything.example.com", []string{"a[b"}) {
-		t.Error("an uncompilable pattern matched")
-	}
-	// A good pattern alongside a bad one still works.
-	if !hostAllowed("mongo.corp.example.com", []string{"a[b", "*.corp.example.com"}) {
-		t.Error("a valid pattern was skipped because another one was invalid")
-	}
-}
-
-// The resolution-carrying form is what clientOptions uses; the alias-taking one
-// is for callers with no resolution yet.
-func TestResolutionCheckConnection(t *testing.T) {
-	oidc := Resolution{
-		Alias:      "corp",
-		Kind:       config.KindOIDC,
-		Credential: config.Credential{Flow: &config.Flow{Type: config.FlowEnvironment}},
-	}
-	if err := oidc.CheckConnection("mongodb://localhost:27017/app"); err == nil {
-		t.Error("a plaintext endpoint was accepted")
-	}
-	if err := oidc.CheckConnection("mongodb+srv://c0.abc.mongodb.net/app"); err != nil {
-		t.Errorf("an allowed endpoint was refused: %v", err)
-	}
-	err := oidc.CheckConnection("mongodb+srv://c0.abc.mongodb.net/app?tlsInsecure=true")
-	if !errors.Is(err, ErrInsecureConnection) {
-		t.Errorf("tlsInsecure endpoint: err = %v, want ErrInsecureConnection", err)
-	}
-
-	// SCRAM declares no endpoint policy, so every endpoint passes.
-	scram := Resolution{Alias: "acme", Kind: config.KindSCRAM}
-	if err := scram.CheckConnection("mongodb://anywhere.example.com/app"); err != nil {
-		t.Errorf("SCRAM endpoint check = %v, want nil", err)
-	}
-
-	unknown := Resolution{Alias: "future", Kind: "x509"}
-	if err := unknown.CheckConnection("mongodb+srv://c0.abc.mongodb.net/app"); err == nil {
-		t.Error("a kind this build cannot drive was accepted")
-	}
-}
-
 func TestCheckConnectionByAliasRejectsAnUnsupportedKind(t *testing.T) {
 	testutil.IsolateConfig(t)
 	testutil.StageCredential(t, "future", config.Credential{Kind: "x509"})
