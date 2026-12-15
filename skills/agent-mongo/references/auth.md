@@ -1,7 +1,10 @@
 # Authentication
 
 Most connections use a username and password; see SKILL.md. This file covers
-identity-provider auth, which a minority of deployments use.
+identity-provider auth (MONGODB-OIDC) and AWS IAM auth (MONGODB-AWS), which a
+minority of deployments use. AWS IAM is [at the end](#aws-iam-mongodb-aws).
+
+# Identity provider (MONGODB-OIDC)
 
 ## When this applies
 
@@ -100,3 +103,72 @@ No database passwords are handed out. The token expires in about an hour, a new
 one cannot be minted without a person completing a login, access follows the
 person's IdP group membership, and Atlas audit logs name a real human rather
 than a shared service account.
+
+# AWS IAM (MONGODB-AWS)
+
+## When this applies
+
+The Atlas database user is an IAM role or user ARN (authentication method
+"AWS IAM"), not a username and password. Atlas or MongoDB Enterprise only.
+
+An AWS credential holds a *source* — where the signing keys come from — rather
+than a secret. The connection string needs no `authMechanism` or `authSource`,
+and must use TLS.
+
+## Which source
+
+| Source | Use when | Needs a person | Stores |
+| --- | --- | --- | --- |
+| `--aws --aws-vault <profile>` | a person authenticates with an aws-vault profile | at login, then whenever the session expires (1h default) | temporary keys in the OS keychain |
+| `--aws` | the process already has an AWS identity: EC2, ECS, EKS/IRSA, or `AWS_*` variables | never | nothing |
+
+```bash
+# A person logs in through aws-vault.
+agent-mongo credential add corp --aws --aws-vault prod-readonly
+agent-mongo connection add prod "mongodb+srv://c0.abc.mongodb.net/app" --credential corp
+agent-mongo credential login corp          # a person runs this, at a terminal
+
+# Longer sessions, if the role allows it (15m to 12h).
+agent-mongo credential add corp --aws --aws-vault prod-readonly --duration 8h
+
+# The identity the process already has.
+agent-mongo credential add workload --aws
+```
+
+`credential login` runs `aws-vault export` and may put an MFA, SSO or keychain
+prompt in front of the person, so **do not run it yourself — ask them to**.
+It needs no connection. Afterwards commands use the stored keys and never run
+aws-vault. There is no silent renewal: when the session expires, the next
+command fails with `fixable_by: human` and a person logs in again.
+
+```bash
+agent-mongo credential list          # source, profile, loggedIn, expiresAt, expired
+agent-mongo connection test prod     # adds sessionExpiresAt to the receipt
+agent-mongo credential logout corp   # erase the stored keys, keep the credential
+```
+
+## Errors and what they mean
+
+`fixable_by: human` unless noted.
+
+| Error mentions | Meaning | Fix |
+| --- | --- | --- |
+| `has no session: nobody has logged in` | never logged in | ask the person to run `agent-mongo credential login <name>` |
+| `has expired and cannot be renewed` | the temporary keys ran out | log in again |
+| `was changed after its last login` | the profile or allowed hosts were edited since | log in again |
+| `needs the OS keychain` | no keychain on this host; AWS keys are never written to config | use `--aws` and wrap: `aws-vault exec <profile> -- agent-mongo ...` |
+| `aws-vault is not installed` / `could not export credentials` | aws-vault missing, or it failed (its own message was printed) | fix aws-vault: `aws-vault exec <profile> -- aws sts get-caller-identity` |
+| `already inside an aws-vault session` | login run from an `aws-vault exec` subshell | run it from a plain shell |
+| `did not accept this AWS identity` | the ARN is not a database user on this cluster | compare with `aws sts get-caller-identity`; an assumed role is registered as `arn:aws:iam::<account>:role/<name>` |
+| `No AWS identity was found` | `--aws` source on a host with no AWS credentials | wrap with aws-vault, or use the aws-vault source |
+| `asks for MONGODB-AWS, which is only used through a credential` (`agent`) | the connection string names the mechanism but has no aws credential | add one, attach it with `--credential`, drop `authMechanism` from the URI |
+| `requires TLS` / `requires a verified TLS connection` | plaintext, or `tlsInsecure` | use `mongodb+srv://`, drop `tlsInsecure` |
+| `is not in this credential's allowed hosts` | host outside the allowlist | point at an allowed host, or re-add with `--allowed-hosts` |
+
+## Where it may authenticate
+
+By default only `*.mongodb.net` and `*.mongodbgov.net`, every seed host
+checked. MONGODB-AWS gives the server a signed AWS request that a hostile
+server could relay to a real cluster, so the list is narrower than OIDC's.
+`--allowed-hosts` replaces it; a stored session is tied to the profile and list
+it was obtained under, so changing either means logging in again.

@@ -12,7 +12,8 @@ const usageText = `agent-mongo — MongoDB CLI for AI agents (NDJSON output, rea
 COMMANDS:
   connection add|remove|update|list|test|set-default   Manage MongoDB connections
   credential add|remove|list|login|logout              Manage stored credentials
-                                                       (--oidc for identity-provider auth)
+                                                       (--oidc for identity-provider auth,
+                                                        --aws for AWS IAM)
   config get|set|reset|list-keys                       Persistent settings
 
   database list                                         List all databases
@@ -37,8 +38,10 @@ QUERY FLAG: --echo-query echoes the executed query on an {"@query": ...} line
 
 CONNECTION: -c flag > AGENT_MONGO_CONNECTION env > config default.
   Connections can reference stored credentials via --credential for shared auth.
-  Credentials are scram (username/password) or oidc (identity provider, no
-  stored secret; requires TLS and an allowed host).
+  Credentials are scram (username/password), oidc (identity provider) or aws
+  (AWS IAM, MONGODB-AWS). The last two store no password, require verified TLS
+  and an allowed host, and are the only way to use their mechanism: naming
+  MONGODB-OIDC or MONGODB-AWS in a connection string without one is refused.
   A user:pass embedded in an added URI is auto-extracted into a credential
   named after the connection alias; displayed connection strings redact passwords.
 

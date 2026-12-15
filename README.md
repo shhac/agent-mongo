@@ -122,6 +122,8 @@ agent-mongo [-c <alias>] [-f <fmt>] [-F/--full] [-e/--expand <fields>] [-t/--tim
 │   ├── add <name> --oidc --token-file <path> [--allowed-hosts <a>,<b>]
 │   ├── add <name> --oidc --device
 │   ├── add <name> --oidc --browser [--redirect-uri <uri>]
+│   ├── add <name> --aws --aws-vault <profile> [--duration <d>] [--allowed-hosts <a>,<b>]
+│   ├── add <name> --aws [--allowed-hosts <a>,<b>]
 │   ├── login <name> [-c <alias>] [--no-browser]
 │   ├── logout <name>
 │   ├── remove <name> [--force]
@@ -291,6 +293,56 @@ cannot otherwise reach.
 
 `credential login` and `logout` are excluded from the MCP server, so opening an
 access window stays a deliberate act at a terminal.
+
+## AWS IAM authentication (MONGODB-AWS)
+
+On Atlas, a database user can be an IAM role or user instead of a password.
+A credential of kind `aws` holds a *source* — where the signing keys come from
+— rather than a password.
+
+```bash
+# A person logs in through aws-vault; agent-mongo keeps the temporary keys
+agent-mongo credential add corp --aws --aws-vault prod-readonly
+agent-mongo connection add prod "mongodb+srv://c0.abc.mongodb.net/app" --credential corp
+agent-mongo credential login corp
+agent-mongo collection list -c prod          # no wrapper, no aws-vault run
+
+# The identity the process already has (EC2, ECS, EKS/IRSA, or AWS_* variables)
+agent-mongo credential add workload --aws
+```
+
+In Atlas, add the database user with the **AWS IAM** authentication method and
+the role or user ARN. The connection string needs no `authMechanism` or
+`authSource`; the credential supplies both.
+
+| Source | Obtains keys by | Needs a person | Stores |
+| --- | --- | --- | --- |
+| `--aws --aws-vault <profile>` | `aws-vault export` at `credential login` | at login, then each time the session expires (1h by default; `--duration` up to 12h, capped by the role) | temporary keys in the OS keychain |
+| `--aws` | the driver's own lookup: `AWS_*` variables, web identity token file, ECS, EC2 | never | nothing |
+
+`credential login` runs aws-vault at your terminal, so its MFA, SSO or keychain
+prompt works. Queries after that use the stored keys and never run aws-vault,
+which is also why there is no silent renewal: aws-vault cannot be asked for
+credentials on condition that it does not prompt, and a query must not open a
+prompt. When the session expires the next command fails with
+`fixable_by: human` and the login command to run.
+
+**What is stored.** Temporary AWS credentials for that role — usable against
+AWS generally, not only MongoDB — so give the role nothing beyond what it
+needs. They are kept in the OS keychain or not at all: with no usable keychain
+(or `AGENT_MONGO_NO_KEYCHAIN=1`) the login is refused, and the `--aws` source
+with `aws-vault exec <profile> -- agent-mongo ...` is the alternative.
+`credential logout` erases agent-mongo's copy; it does not revoke the keys or
+touch aws-vault's own cache.
+
+**Where it may authenticate.** Only over TLS with certificate verification on,
+and only to hosts on the credential's allowlist — by default `*.mongodb.net`
+and `*.mongodbgov.net`. MONGODB-AWS hands the server a signed STS request that
+names neither the MongoDB host nor the TLS session, so a hostile server could
+relay it to a real cluster. `--allowed-hosts` replaces the list; a stored
+session records the profile and list it was obtained under and is dropped when
+either changes. For the same reason a connection string that names
+`MONGODB-AWS` (or `MONGODB-OIDC`) without a credential of that kind is refused.
 
 Credentials are stored in the OS secret store when available (macOS Keychain, Linux Secret Service, Windows Credential Manager) and fall back to plaintext config otherwise. `credential list` shows the `storage` source (`keychain` or `config`) per credential. Set `AGENT_MONGO_NO_KEYCHAIN=1` to force plaintext config storage. Plaintext credentials (from older versions or keychain-less hosts) are upgraded to the keychain automatically the first time they are used on a host with a usable keychain.
 

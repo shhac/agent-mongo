@@ -36,6 +36,23 @@ func isAuthError(err error) bool {
 	return strings.Contains(msg, "authentication failed") || strings.Contains(msg, "auth error")
 }
 
+// authHint says what to check after a refused login.
+//
+// MONGODB-AWS gets its own two answers because neither is about a password. The
+// driver names the mechanism in the error, and reports a host with no AWS
+// identity at all as an authentication failure like any other.
+func authHint(err error) string {
+	msg := err.Error()
+	switch {
+	case !strings.Contains(msg, "MONGODB-AWS"):
+		return "Authentication failed. Check the connection's credential: agent-mongo credential list"
+	case strings.Contains(msg, "NoCredentialProviders"):
+		return "No AWS identity was found in this environment. Run on a host that has one, wrap the command (aws-vault exec <profile> -- agent-mongo ...), or use a credential added with --aws --aws-vault <profile>."
+	default:
+		return "The deployment did not accept this AWS identity. Compare the role or user ARN registered as its database user with: aws sts get-caller-identity (an assumed role is registered as arn:aws:iam::<account>:role/<name>)."
+	}
+}
+
 // isSelectionError reports that no server could be reached. Asked before
 // isTimeout: a selection failure wraps the context's deadline error, so the
 // driver's IsTimeout reports it as a timeout too, and an unreachable host would
@@ -63,8 +80,7 @@ func Enhance(err error, ectx Context) error {
 
 	switch {
 	case isAuthError(err):
-		return out.Wrap(err, out.FixableByHuman).WithHint(
-			"Authentication failed. Check the connection's credential: agent-mongo credential list")
+		return out.Wrap(err, out.FixableByHuman).WithHint(authHint(err))
 	case isSelectionError(err):
 		return unreachable(err)
 	case ectx.Connecting && isTimeout(err):

@@ -22,8 +22,9 @@ internal/
 │                              #   file each + echo.go (--echo-query)
 ├── config/                    # ~/.config/agent-mongo/config.json I/O, settings,
 │                              #   connection resolution, MCP identity pin
-├── credential/                # kinds table (scram, oidc) + __KEYCHAIN__ sentinel
-│                              #   store via lib-agent-keyring; OIDC flows,
+├── credential/                # kinds table (scram, oidc, aws) + __KEYCHAIN__ sentinel
+│                              #   store via lib-agent-keyring; AWS sources and
+│                              #   aws-vault session; OIDC flows,
 │                              #   allowed-hosts policy, device-flow session;
 │                              #   protocol client is lib-agent-oauth-client
 ├── mongo/                     # client factory, databases, collections, indexes,
@@ -97,6 +98,25 @@ internal/
   it was obtained for (`mongouri.HostKey`) and fails closed when either side is
   unknown; its binding is not overridable, unlike the other flows'
   `--allowed-hosts`.
+- **AWS IAM**: an `aws` credential holds a source, not a secret. `awsSources`
+  in `internal/credential` registers each one. `environment` leaves the driver
+  to find the host's own identity; `aws-vault` keeps the temporary keys of a
+  `credential login` (which runs `aws-vault export`, fixed argv) in the keychain
+  and uses them until they expire. There is no renewal — aws-vault cannot be
+  asked not to prompt, so a query never runs it. Three rules hold this together:
+  the keys go to the driver as *static* credentials, never as an
+  `AWSCredentialsProvider` (the driver chains a provider ahead of its
+  environment lookups and falls through on failure, so a failing provider
+  authenticates as whoever the host is); an AWS session is keychain-or-nothing,
+  written by `saveAWSSession` and never by `storeCredential`'s plaintext
+  fallback; and a session records the profile and allowlist it was obtained
+  under and is refused once either changes.
+- **Mechanism needs its kind**: `MONGODB-AWS` and `MONGODB-OIDC` in a connection
+  string are refused unless the connection's credential is of the matching kind
+  (`credential.checkMechanism`), because the driver would otherwise run either
+  from the URI alone, past the endpoint policy. The policy itself
+  (`checkEndpoint`) is shared: verified TLS — `tlsInsecure` is refused — and
+  every seed host on the allowlist. AWS's default list is Atlas only.
 - **MCP exposure** (`internal/cli/mcp.go`): only read-only leaves are
   reachable. A named principal's pairing binding `connection=<alias>` becomes
   `AGENT_MONGO_REQUIRE_IDENTITY=1` + `AGENT_MONGO_BOUND_CONNECTION=<alias>` in

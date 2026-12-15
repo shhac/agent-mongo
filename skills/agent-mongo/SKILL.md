@@ -5,7 +5,8 @@ description: |
   or indexes, querying documents (find, get by id, count, sample, distinct,
   aggregate), checking database or collection statistics, or managing
   MongoDB connections and credentials — including identity-provider login
-  (MONGODB-OIDC, workforce/workload identity federation, SSO).
+  (MONGODB-OIDC, workforce/workload identity federation, SSO) and AWS IAM
+  authentication (MONGODB-AWS, aws-vault).
 allowed-tools: Bash(agent-mongo *) Read Grep Glob
 ---
 
@@ -41,8 +42,9 @@ exists holding different values, the add is refused; follow the error's hint
 with `--credential`). `connection list` always redacts passwords in
 connection strings.
 
-Some deployments authenticate against an identity provider instead
-(MONGODB-OIDC) — see [references/auth.md](references/auth.md) to set one up.
+Some deployments authenticate against an identity provider (MONGODB-OIDC) or
+AWS IAM (MONGODB-AWS) instead — see [references/auth.md](references/auth.md)
+to set one up.
 
 **If any command fails with `fixable_by: human` naming `credential login`,
 stop and ask the person to run it.** No retry fixes it and no agent can

@@ -20,6 +20,9 @@ Run `agent-mongo <command> usage` for detailed per-command docs.
 - `agent-mongo credential add <name> --oidc --browser [--redirect-uri <uri>]` — the same, logging in in a browser on this machine (auth code + PKCE) for IdPs with no device grant, such as JumpCloud; redirect defaults to http://localhost:27097/redirect
 - `agent-mongo credential add <name> --oidc --environment k8s|azure|gcp [--token-resource <aud>] [--client-id <id>]` — use the platform's own identity; nothing stored, no login
 - `agent-mongo credential add <name> --oidc --token-file <absolute path>` — use a JWT another tool wrote to disk; re-read on every authentication
+- `agent-mongo credential add <name> --aws --aws-vault <profile> [--duration <d>]` — AWS IAM credential a person logs in to through aws-vault; temporary keys are kept in the OS keychain until they expire (no silent renewal)
+- `agent-mongo credential add <name> --aws` — AWS IAM on the identity the process already has (AWS_* variables, EKS/IRSA, ECS, EC2); nothing stored, no login
+- `agent-mongo credential add <name> --aws ... [--allowed-hosts <a>,<b>]` — replace where an AWS credential may authenticate (default: `*.mongodb.net`, `*.mongodbgov.net`)
 - `agent-mongo credential add <name> --oidc ... [--allowed-hosts <a>,<b>]` — widen where a token may be sent (default: MongoDB-owned domains and loopback); refused for --device and --browser, whose binding is fixed
 - `agent-mongo credential login <name> [-c <alias>] [--no-browser]` — complete a --device or --browser login; prints the code/URL as a {"notice": ...} on stderr (--browser also opens a browser unless --no-browser). -c only needed when several connections use the credential
 - `agent-mongo credential logout <name>` — end the session, keep the credential

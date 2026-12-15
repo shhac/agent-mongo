@@ -117,7 +117,40 @@ COMMANDS:
     loopback one, exactly as registered with the identity provider. The
     session is kept, renewed and bound exactly as for --device.
 
+  credential add <name> --aws --aws-vault <profile> [--duration <d>]
+    Store an AWS IAM credential (MONGODB-AWS) that a person logs in to through
+    aws-vault. Nothing is stored until someone runs "credential login", which
+    runs "aws-vault export" for that profile at the terminal — so its MFA, SSO
+    or keychain prompt works — and keeps the temporary keys it returns in the
+    OS keychain. Ordinary commands then use those keys without running
+    aws-vault, until they expire; after that a person logs in again. There is
+    no silent renewal: aws-vault cannot be asked for credentials on condition
+    that it does not prompt.
+    --duration asks aws-vault for a session of that length (15m to 12h,
+    default its own 1h); the role's maximum session duration still caps it.
+    The keys are never written to config.json: with no usable keychain the
+    login is refused. The session records the profile and allowed hosts it was
+    obtained under, and is dropped if either is changed afterwards.
+    The database user is the IAM role or user ARN, created in Atlas with the
+    AWS IAM authentication method. The connection string needs no
+    authMechanism or authSource.
+    Requires aws-vault on PATH, and Atlas or MongoDB Enterprise.
+
+  credential add <name> --aws
+    The same mechanism, on whatever AWS identity the process already has: the
+    driver reads AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_SESSION_TOKEN,
+    then a web identity token file (EKS/IRSA), then the ECS and EC2 metadata
+    endpoints. Nothing is stored and there is no login. For workloads on AWS,
+    and for wrapping by hand: aws-vault exec <profile> -- agent-mongo ...
+
+  Both AWS forms take --allowed-hosts <a>,<b>. The default is Atlas
+  (*.mongodb.net, *.mongodbgov.net) and nothing else, and the connection must
+  use TLS with certificate verification on: the mechanism hands the server a
+  signed AWS request that a hostile server could relay to a real cluster.
+
   credential login <name> [-c <alias>] [--no-browser]
+    Log in an --aws --aws-vault credential: runs aws-vault, needs no
+    connection, and reports when the session expires.
     Log in an --oidc --device or --browser credential against its deployment.
     For --device, prints the code and verification URL as a {"notice": ...}
     on stderr; the person can complete it on any device. For --browser, opens
@@ -141,7 +174,8 @@ COMMANDS:
     oidc credentials the flow, environment and any allowed-hosts override.
     A device or browser credential also reports whether it is logged in, the
     host its session is bound to, and when that session expires. Never any
-    token.
+    token. An aws credential shows its source, profile and duration, and for
+    the aws-vault source whether it is logged in and when that expires.
 
 WORKFLOW:
   1. Store credential:   agent-mongo credential add acme --form
@@ -156,12 +190,19 @@ KINDS:
          flows: environment (platform identity), file (a token on disk),
                 device / browser (a person logs in; the session is kept
                 and renewed)
+  aws    MONGODB-AWS via AWS IAM; holds a source, not a secret
+         sources: aws-vault (a person logs in; temporary keys are kept in
+                  the keychain until they expire, and not renewed)
+                  environment (the identity the process already has)
 
 RESOLUTION: When a connection references a credential, auth is passed to the MongoDB
 driver. A scram credential supplies the username and password, keeping whatever
 authSource and authMechanism the URI asked for. An oidc credential supplies the
-flow and the driver obtains the token itself. Connections without a credential
-use the URI as-is (backward compatible).
+flow and the driver obtains the token itself. An aws credential supplies the
+mechanism, $external and, for the aws-vault source, the stored keys.
+Connections without a credential use the URI as-is, except that a URI naming
+MONGODB-OIDC or MONGODB-AWS is refused: those mechanisms are only used through
+a credential of their kind, which is where their endpoint rules live.
 
 KEYCHAIN: Credentials are stored in the OS keychain when available (macOS
   Keychain, Linux Secret Service, Windows Credential Manager); otherwise they
@@ -170,5 +211,6 @@ KEYCHAIN: Credentials are stored in the OS keychain when available (macOS
   Plaintext credentials (from older versions or keychain-less hosts) are
   upgraded to the keychain automatically the first time they are used on a
   host with a usable keychain (a {"notice": ...} line on stderr reports it).
+  An AWS session is the exception: keychain or nothing.
 
 CONFIG: ~/.config/agent-mongo/config.json (respects XDG_CONFIG_HOME)`

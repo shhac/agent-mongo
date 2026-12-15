@@ -110,3 +110,35 @@ func TestEnhanceRecognisesADriverAuthFailureByItsText(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+// A refused MONGODB-AWS login is never about a password, so it gets the two
+// things that are actually worth checking.
+func TestEnhanceHintsAtTheAWSIdentity(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		hint string
+	}{
+		{
+			name: "the deployment refuses the identity",
+			err:  stderrors.New(`auth error: sasl conversation error: unable to authenticate using mechanism "MONGODB-AWS": (AuthenticationFailed) Authentication failed.`),
+			hint: "aws sts get-caller-identity",
+		},
+		{
+			name: "the host has no identity",
+			err:  stderrors.New(`auth error: unable to authenticate using mechanism "MONGODB-AWS": NoCredentialProviders: no valid providers in chain`),
+			hint: "No AWS identity was found",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var oerr *out.Error
+			if !out.As(Enhance(tt.err, Context{Connecting: true}), &oerr) {
+				t.Fatal("want the family error contract")
+			}
+			if oerr.FixableBy != out.FixableByHuman || !strings.Contains(oerr.Hint, tt.hint) {
+				t.Errorf("fixable_by %q, hint %q; want human and %q", oerr.FixableBy, oerr.Hint, tt.hint)
+			}
+		})
+	}
+}
