@@ -39,5 +39,3 @@ require (
 	golang.org/x/text v0.39.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
-
-replace github.com/shhac/lib-agent-oauth-client => ../lib-agent-oauth-client // TEMP: unpublished
