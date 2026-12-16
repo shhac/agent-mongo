@@ -4,7 +4,7 @@ go 1.26.4
 
 require (
 	github.com/shhac/lib-agent-cli v0.26.0
-	github.com/shhac/lib-agent-keyring v0.2.1
+	github.com/shhac/lib-agent-keyring v0.2.2
 	github.com/shhac/lib-agent-mcp v0.24.0
 	github.com/shhac/lib-agent-oauth-client v0.1.0
 	github.com/shhac/lib-agent-output v0.12.0
