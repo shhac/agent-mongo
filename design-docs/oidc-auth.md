@@ -519,6 +519,11 @@ document describes. They apply to OIDC as much as to AWS.
   v0.2.1 writes through `security -i` on stdin; v0.2.0 passed the secret — a
   session, here — as an argument to `security add-generic-password`, visible in
   the process list while it ran.
+- **A long session is stored whole (v0.15.2).** `security -i` reads 4096 bytes
+  of a line, so v0.2.1 stored any secret over about 2 KB cut short and repeated
+  its tail in the error. `lib-agent-keyring` v0.2.2 splits a long secret across
+  keychain items behind a checksummed manifest; v0.2.3 reads secrets back byte
+  for byte (v0.15.3), where a non-ASCII one used to come back as hex.
 
 ## Non-goals
 

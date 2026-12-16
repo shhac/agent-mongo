@@ -88,9 +88,10 @@ the role, not something scoped to MongoDB. `storeCredential` falls back to
 plaintext in `config.json` when a keychain write fails, so the session is not
 written through it: `saveAWSSession` writes the keychain itself and refuses when
 there is none, and `validateAWS` refuses a session found in `config.json` on
-every read. The write itself goes through `lib-agent-keyring` v0.2.1, which
-hands the secret to macOS `security` on stdin; earlier versions put it on the
-command line.
+every read. The write itself goes through `lib-agent-keyring`, which since
+v0.2.1 hands the secret to macOS `security` on stdin; earlier versions put it on
+the command line. v0.2.1 itself cut a secret over about 2 KB short, which a
+session can be; v0.2.2 (agent-mongo v0.15.2) stores it whole, in parts.
 
 **A session belongs to the recipe it was obtained under.** It records the
 profile and the effective allowlist, and `AWSSession.matches` refuses it when
