@@ -85,7 +85,7 @@ func RunBrowserLogin(
 	if err != nil {
 		return Session{}, LoginFailedError(err)
 	}
-	return Session{Session: oauthclient.NewSession(idp.Issuer, idp.ClientID, token), Host: host}, nil
+	return Session{Session: provider.NewSession(idp.ClientID, token), Host: host}, nil
 }
 
 // browserScopes is what the server asks for, plus openid, which makes the

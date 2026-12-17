@@ -90,7 +90,7 @@ func RunDeviceLogin(
 		return Session{}, LoginFailedError(err)
 	}
 
-	return Session{Session: oauthclient.NewSession(idp.Issuer, idp.ClientID, token), Host: host}, nil
+	return Session{Session: provider.NewSession(idp.ClientID, token), Host: host}, nil
 }
 
 // UseIdentityProvider replaces the OIDC client and the clock, returning a
